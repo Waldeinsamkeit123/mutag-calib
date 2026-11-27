@@ -31,7 +31,7 @@ parameters = defaults.merge_parameters_from_files(default_parameters,
                                                 update=True)
 
 samples = [
-    "GluGluHHto4B_Par-c2-0p00-kl-1p00-kt-1p00_TuneCP5_13p6TeV_powheg-pythia8",
+    "GluGluHHto4B",
     "QCD_MuEnriched",
     "VJets",
     "TTto4Q",
@@ -106,15 +106,12 @@ for coll in collections:
 cfg = Configurator(
     parameters = parameters,
     datasets = {
-         "jsons": [# "datasets/MC_VJets_run3.json",
-                   # "datasets/MC_TTto4Q_run3.json",
-                   # "datasets/MC_singletop_run3.json",
-                   # "datasets/DATA_BTagMu_run3.json",
-                   # "datasets/MC_QCD_MuEnriched_run3.json"
-                   "datasets/skimmed_dataset_definition.json",
-                   "datasets/skimmed_dataset_definition_VJets2024.json",
-                   "datasets/skimmed_dataset_definition_2024.json",
-                   "datasets/signal_GluGluHHto4B_Par_boosted_skimmed_2024.json"
+         "jsons": ["datasets/MC_VJets_run3.json",
+                   "datasets/MC_TTto4Q_run3.json",
+                   "datasets/MC_singletop_run3.json",
+                   "datasets/DATA_BTagMu_run3.json",
+                   "datasets/MC_QCD_MuEnriched_run3.json",
+                   "datasets/MC_signal_GluGluHHto4B.json"
                    ],
         "filter" : {
             "samples": samples,

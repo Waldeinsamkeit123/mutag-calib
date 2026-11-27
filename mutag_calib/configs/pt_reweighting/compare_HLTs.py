@@ -125,13 +125,11 @@ variables[f"{coll}_pt_eta_tau21_bintau05"] = HistConf(
 cfg = Configurator(
     parameters = parameters,
     datasets = {
-         "jsons": [# "datasets/MC_VJets_run3.json",
-                   # "datasets/MC_TTto4Q_run3.json",
-                   # "datasets/MC_singletop_run3.json",
-                   # "datasets/DATA_BTagMu_run3.json",
-                   # "datasets/MC_QCD_MuEnriched_run3.json"
-                   "datasets/skimmed_dataset_definition.json",
-                   "datasets/skimmed_dataset_definition_2024.json"
+         "jsons": ["datasets/MC_VJets_run3.json",
+                   "datasets/MC_TTto4Q_run3.json",
+                   "datasets/MC_singletop_run3.json",
+                   "datasets/DATA_BTagMu_run3.json",
+                   "datasets/MC_QCD_MuEnriched_run3.json"
                    ],
         "filter" : {
             "samples": samples,
