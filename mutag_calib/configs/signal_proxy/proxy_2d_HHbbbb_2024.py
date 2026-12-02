@@ -24,6 +24,10 @@ import os
 
 localdir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+# Directory of the dataset definitions. The default files point to the internal PSI T3 door:
+# to run from outside PSI (e.g. lxplus) set MUTAG_DATASETS_DIR=datasets/t3se01 (same files, external door t3se01.psi.ch)
+datasets_dir = os.environ.get("MUTAG_DATASETS_DIR", "datasets")
+
 # Loading default parameters
 from pocket_coffea.parameters import defaults
 default_parameters = defaults.get_default_parameters()
@@ -106,10 +110,10 @@ common_cats = {
 cfg = Configurator(
     parameters = parameters,
     datasets = {
-        "jsons": ["datasets/skimmed_dataset_definition_madgraph.json",
-                  "datasets/skimmed_dataset_definition_VJets2024.json",
-                  "datasets/skimmed_dataset_definition_2024.json",
-                  "datasets/skimmed_dataset_definition.json"],
+        "jsons": [f"{datasets_dir}/skimmed_dataset_definition_madgraph.json",
+                  f"{datasets_dir}/skimmed_dataset_definition_VJets2024.json",
+                  f"{datasets_dir}/skimmed_dataset_definition_2024.json",
+                  f"{datasets_dir}/skimmed_dataset_definition.json"],
         "filter" : {
             "samples": samples,
             "samples_exclude" : [],

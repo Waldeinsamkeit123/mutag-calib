@@ -27,6 +27,10 @@ import copy
 
 localdir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+# Directory of the dataset definitions. The default files point to the internal PSI T3 door:
+# to run from outside PSI (e.g. lxplus) set MUTAG_DATASETS_DIR=datasets/t3se01 (same files, external door t3se01.psi.ch)
+datasets_dir = os.environ.get("MUTAG_DATASETS_DIR", "datasets")
+
 # Loading default parameters
 from pocket_coffea.parameters import defaults
 default_parameters = defaults.get_default_parameters()
@@ -192,17 +196,17 @@ multicuts = [
 cfg = Configurator(
     parameters = parameters,
     datasets = {
-        "jsons": [# "datasets/MC_QCD_MuEnriched_run3_redirector.json",
-                  # "datasets/MC_QCD_Madgraph_run3_redirector.json",
-                  # "datasets/MC_VJets_run3_redirector.json",
-                  # "datasets/MC_TTto4Q_run3_redirector.json",
-                  # "datasets/MC_singletop_run3_redirector.json",
-                  # "datasets/DATA_BTagMu_run3_redirector.json"],
-                  "datasets/skimmed_dataset_definition_madgraph.json",
-                   "datasets/skimmed_dataset_definition_VJets2024.json",
-                  "datasets/skimmed_dataset_definition_2024.json",
-                   "datasets/signal_GluGluHHto4B_Par_boosted_skimmed_2024.json",
-                  "datasets/skimmed_dataset_definition.json"],
+        "jsons": [# f"{datasets_dir}/MC_QCD_MuEnriched_run3_redirector.json",
+                  # f"{datasets_dir}/MC_QCD_Madgraph_run3_redirector.json",
+                  # f"{datasets_dir}/MC_VJets_run3_redirector.json",
+                  # f"{datasets_dir}/MC_TTto4Q_run3_redirector.json",
+                  # f"{datasets_dir}/MC_singletop_run3_redirector.json",
+                  # f"{datasets_dir}/DATA_BTagMu_run3_redirector.json"],
+                  f"{datasets_dir}/skimmed_dataset_definition_madgraph.json",
+                   f"{datasets_dir}/skimmed_dataset_definition_VJets2024.json",
+                  f"{datasets_dir}/skimmed_dataset_definition_2024.json",
+                   f"{datasets_dir}/signal_GluGluHHto4B_Par_boosted_skimmed_2024.json",
+                  f"{datasets_dir}/skimmed_dataset_definition.json"],
         "filter" : {
             "samples": samples,
             "samples_exclude" : [],
