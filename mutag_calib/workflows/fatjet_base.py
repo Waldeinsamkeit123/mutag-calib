@@ -5,7 +5,7 @@ from pocket_coffea.workflows.base import BaseProcessorABC
 from pocket_coffea.utils.configurator import Configurator
 from pocket_coffea.lib.jets import jet_selection
 
-from mutag_calib.lib.leptons import lepton_selection_noniso
+from mutag_calib.lib.leptons import lepton_selection_noniso, get_ptrel
 from mutag_calib.lib.sv import get_corrmass, sv_matched_to_fatjet, get_sumcorrmass, get_sv1mass
 from mutag_calib.lib.muon_matching import muons_matched_to_fatjet, muon_matched_to_subjet
 
@@ -167,6 +167,12 @@ class fatjetBaseProcessor(BaseProcessorABC):
         # the third object are the dimuon pairs constructed from the matched muons
 
         self.events["MuonGoodMatchedToFatJetGood"] = muons_matched_to_fatjet(self.events)
+        # pTrel of the matched muons, the muon momentum transverse to the AK8 jet axis.
+        # Shape (event, fatjet, muon); the muons are ordered by pt within each fatjet.
+        muon_ptrel = get_ptrel(self.events.MuonGoodMatchedToFatJetGood, self.events.FatJetGood)
+        self.events["MuonGoodMatchedToFatJetGood"] = ak.with_field(
+            self.events.MuonGoodMatchedToFatJetGood, muon_ptrel, "ptrel"
+        )
         #muon_matched_to_leading_subjet = muon_matched_to_subjet(self.events, pos=0, unique=False)
         #muon_matched_to_subleading_subjet = muon_matched_to_subjet(self.events, pos=1, unique=False)
         #self.events["MuonGoodMatchedToSubJet"] = ak.concatenate((muon_matched_to_leading_subjet, muon_matched_to_subleading_subjet), axis=2)
@@ -182,6 +188,9 @@ class fatjetBaseProcessor(BaseProcessorABC):
             ),
             #"nSubJet" : ak.count(events.FatJetGood.subjets.pt, axis=2),
             "nMuonGoodMatchedToFatJetGood" : ak.count(self.events["MuonGoodMatchedToFatJetGood"].pt, axis=2),
+            # pTrel of the leading muon matched to the AK8 jet, -1 for a jet without matched muons.
+            # Not None: an option-type field would turn the whole FatJetGood record into None.
+            "ptrel_leadmuon" : ak.fill_none(ak.firsts(muon_ptrel, axis=2), -1.0),
             #"nMuonGoodMatchedToSubJet" : ak.count(self.events["MuonGoodMatchedToSubJet"].pt, axis=2),
             #"nMuonGoodMatchedUniquelyToSubJet" : ak.count(self.events["MuonGoodMatchedUniquelyToSubJet"].pt, axis=2)
         }
