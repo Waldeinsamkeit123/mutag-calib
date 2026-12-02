@@ -44,6 +44,11 @@ exclude = ["tests/*", "output/*"]
 [tool.setuptools]
 include-package-data = true
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "remote: opens remote files through xrootd (needs a valid grid proxy)"]
+
 [tool.setuptools.package-data]
 mutag_calib = ["mutag_calib/configs/*.txt",
               "mutag_calib/configs/*.yaml",
