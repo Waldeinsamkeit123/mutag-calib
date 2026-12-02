@@ -98,6 +98,12 @@ def collect_results(base_dir, ALLOWED_CATEGORIES, sf_type="b"):
                 r_rw, eup_rw, edn_rw = read_r(fjson_rw, sf_type=sf_type)
                 data[year][cat]["0.30_reweight"] = (r_rw, eup_rw, edn_rw)
 
+            # tau21 = 0.30, alternative fits of the signal-proxy systematic
+            for variant in SIGNAL_PROXY_VARIANTS:
+                fjson_var = os.path.join(base, f"tau21_0p30_{variant}", "fitResults.json")
+                if os.path.exists(fjson_var):
+                    data[year][cat][f"0.30_{variant}"] = read_r(fjson_var, sf_type=sf_type)
+
     return data
 
 # compute tau21 cut-variation uncertainty
@@ -116,6 +122,21 @@ def compute_reweight_unc(results):
     r0, _, _ = results[TAU21_CENTRAL]
     r_rw, _, _ = results["0.30_reweight"]
     return abs(r_rw - r0)
+
+# always-on systematic: signal-proxy shape mismatch.
+# Envelope of the two alternative fits at the nominal tau21 cut:
+# - sigrw        : b+bb MC reweighted to the signal shape in (mSV, tagger score)
+# - sigrw_datarw : as sigrw, with data reweighted to the reweighted MC in the pass+fail region
+# i.e. the largest deviation of the two from the nominal SF. It is 0 if the alternative fits are missing.
+SIGNAL_PROXY_VARIANTS = ["sigrw", "sigrw_datarw"]
+
+def compute_signal_proxy_unc(results):
+    r0, _, _ = results[TAU21_CENTRAL]
+    diffs = [abs(results[f"0.30_{v}"][0] - r0) for v in SIGNAL_PROXY_VARIANTS if f"0.30_{v}" in results]
+    missing = [v for v in SIGNAL_PROXY_VARIANTS if f"0.30_{v}" not in results]
+    if missing and len(missing) < len(SIGNAL_PROXY_VARIANTS):
+        print(f"[WARN] signal-proxy alternative fit(s) {missing} missing: the envelope uses only the available one.")
+    return max(diffs) if diffs else 0.0
 
 # tau21 uncertainty is already a nuisance in the combine fit (see create_datacards.py),
 # so it is contained in the fit error and must not be added again
@@ -277,12 +298,13 @@ def plot_r_vs_category(year, data, outdir, ALLOWED_CATEGORIES, sf_type, error_me
     compute_chosen_unc = ERROR_METHOD_INFO[error_method]["compute"]
     cats = [c for c in ALLOWED_CATEGORIES if c in data]
     x = np.arange(len(cats))
-    r, eup, edn, eup_tot, edn_tot, chosen_err, rw_err = [], [], [], [], [], [], []
+    r, eup, edn, eup_tot, edn_tot, chosen_err, rw_err, sp_err = [], [], [], [], [], [], [], []
     for cat in cats:
         res = data[cat]
         r0, eu, ed = res[TAU21_CENTRAL]
         d_chosen = compute_chosen_unc(res)
         d_rw  = compute_reweight_unc(res)
+        sp_err.append(compute_signal_proxy_unc(res))
         r.append(r0)
         eup.append(eu)
         edn.append(ed)
@@ -299,25 +321,30 @@ def plot_r_vs_category(year, data, outdir, ALLOWED_CATEGORIES, sf_type, error_me
         err_fit_dn  = edn,
         chosen_err  = chosen_err,
         rw_err      = rw_err,
+        sp_err      = sp_err,
         outname = outname,
         sf_type  = sf,
         error_method = error_method
     )
 
     return {
-        cat: {"error_method": error_method, "chosen_unc": c, "reweight_unc": rw}
-        for cat, c, rw in zip(cats, chosen_err, rw_err)
+        cat: {"error_method": error_method, "chosen_unc": c, "reweight_unc": rw, "signal_proxy_unc": sp,
+              **{f"SF_{v}": data[cat][f"0.30_{v}"][0] for v in SIGNAL_PROXY_VARIANTS if f"0.30_{v}" in data[cat]}}
+        for cat, c, rw, sp in zip(cats, chosen_err, rw_err, sp_err)
     }
 
-def plot_r_vs_category_ROOT(year, cats, r, err_fit_up, err_fit_dn, chosen_err, rw_err, outname, sf_type, error_method="tau21"):
+def plot_r_vs_category_ROOT(year, cats, r, err_fit_up, err_fit_dn, chosen_err, rw_err, outname, sf_type, error_method="tau21", sp_err=None):
     os.makedirs(os.path.dirname(outname), exist_ok=True)
 
     ROOT.gStyle.SetOptStat(0)
     n = len(cats)
     x = list(range(1, n+1))
     ex = [0]*n
-    err_up_tot = [math.sqrt(err_fit_up[i]**2 + chosen_err[i]**2 + rw_err[i]**2) for i in range(n)]
-    err_dn_tot = [math.sqrt(err_fit_dn[i]**2 + chosen_err[i]**2 + rw_err[i]**2) for i in range(n)]
+    if sp_err is None:
+        sp_err = [0.0]*n
+    has_sp = any(e > 0 for e in sp_err)
+    err_up_tot = [math.sqrt(err_fit_up[i]**2 + chosen_err[i]**2 + rw_err[i]**2 + sp_err[i]**2) for i in range(n)]
+    err_dn_tot = [math.sqrt(err_fit_dn[i]**2 + chosen_err[i]**2 + rw_err[i]**2 + sp_err[i]**2) for i in range(n)]
     # g_tau = ROOT.TGraphAsymmErrors(n)
     g_tot = ROOT.TGraphAsymmErrors(n)
 
@@ -358,7 +385,7 @@ def plot_r_vs_category_ROOT(year, cats, r, err_fit_up, err_fit_dn, chosen_err, r
     # g_tau.Draw("AE2")
     g_tot.Draw("AP")
 
-    err_box = [math.sqrt(chosen_err[i]**2 + rw_err[i]**2) for i in range(n)]
+    err_box = [math.sqrt(chosen_err[i]**2 + rw_err[i]**2 + sp_err[i]**2) for i in range(n)]
     boxes = []
     for i in range(n):
         x1 = x[i] - 0.02
@@ -440,6 +467,8 @@ def plot_r_vs_category_ROOT(year, cats, r, err_fit_up, err_fit_dn, chosen_err, r
     # leg.AddEntry(g_tau, "#tau_{21} syst.", "f")
     chosen_label = ERROR_METHOD_INFO[error_method]["root_label"]
     box_label = "#tau_{21}^{reweight}" if chosen_label is None else f"{chosen_label} #oplus #tau_{{21}}^{{reweight}}"
+    if has_sp:
+        box_label += " #oplus signal-proxy"
     leg.AddEntry(g_tot, f"fit #oplus {box_label}", "lp")
     leg.AddEntry(boxes[0], box_label, "f")
     leg.Draw()
@@ -447,6 +476,44 @@ def plot_r_vs_category_ROOT(year, cats, r, err_fit_up, err_fit_dn, chosen_err, r
     c.Update()
     c.SaveAs(outname)
     c.Close()
+
+def plot_alternative_fits(year, data, outname, ALLOWED_CATEGORIES, sf_type):
+    """Nominal SF compared with the alternative fits defining the signal-proxy systematic."""
+    cats = [c for c in ALLOWED_CATEGORIES if c in data and any(f"0.30_{v}" in data[c] for v in SIGNAL_PROXY_VARIANTS)]
+    if not cats:
+        return False
+    os.makedirs(os.path.dirname(outname), exist_ok=True)
+    x = np.arange(len(cats))
+    fig, ax = plt.subplots(figsize=(max(8, 0.9 * len(cats) + 3), 6))
+    series = [(TAU21_CENTRAL, "nominal", "k", "o", 0.0),
+              ("0.30_sigrw", "b+bb MC reweighted to signal", "tab:red", "s", -0.2),
+              ("0.30_sigrw_datarw", "+ data reweighted to MC", "tab:blue", "^", 0.2)]
+    for key, label, color, marker, shift in series:
+        idx = [i for i, c in enumerate(cats) if key in data[c]]
+        if not idx:
+            continue
+        vals = np.array([data[cats[i]][key] for i in idx])
+        ax.errorbar(x[idx] + shift, vals[:, 0], yerr=[vals[:, 2], vals[:, 1]], fmt=marker, color=color, label=label, capsize=3)
+    r0 = np.array([data[c][TAU21_CENTRAL][0] for c in cats])
+    sp = np.array([compute_signal_proxy_unc(data[c]) for c in cats])
+    ax.bar(x, 2 * sp, bottom=r0 - sp, width=0.7, color="gray", alpha=0.25, label="signal-proxy uncertainty (envelope)")
+    labels = []
+    for c in cats:
+        m = re.search(r"Pt-(\d+)to(\d+|Inf)", c)
+        pt_label = c if not m else (f">{m.group(1)}" if m.group(2) == "Inf" else f"{m.group(1)}-{m.group(2)}")
+        labels.append(f"{pt_label}\n{c.split('_')[-1]}")
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels, fontsize=8)
+    ax.set_xlabel(r"$p_{T}$ [GeV] / working point")
+    ax.set_ylabel(f"SF$_{{{sf_type}}}$")
+    ax.set_title(f"{year}: nominal vs signal-proxy alternative fits", fontsize=10)
+    ax.grid(axis="y", alpha=0.4)
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(outname)
+    plt.close(fig)
+    return True
+
 
 def save_latex_table(data, output_dir, ALLOWED_CATEGORIES, sf_type="b", cat_coll="normal_category", error_method="tau21"):
     os.makedirs(output_dir, exist_ok=True)
@@ -456,11 +523,12 @@ def save_latex_table(data, output_dir, ALLOWED_CATEGORIES, sf_type="b", cat_coll
     with open(filename, "w") as f:
         f.write("\\begin{table}[htbp]\n")
         f.write("\\centering\n")
-        f.write("\\begin{tabular}{|c|c|c|c|c|c|c|c|}\n")
+        f.write("\\begin{tabular}{|c|c|c|c|c|c|c|c|c|c|c|}\n")
         f.write("\\hline\n")
         f.write(
             "year & $\\mathrm{m_{SD}}$ [GeV] & category $p_\\mathrm{T}$ [GeV] & $\\mathrm{SF_{nominal}}$ & "
             f"$\\mathrm{{err_{{fit}}}}$ & {method_info['column_header']} & $\\tau_{{21}}^\\mathrm{{reweight}}$ & "
+            "$\\mathrm{SF_{sig.rew.}}$ & $\\mathrm{SF_{sig.rew.+data\\,rew.}}$ & signal-proxy & "
             "$\\sigma_\\mathrm{tot}$ \\\\\n"
         )
         f.write("\\hline\n")
@@ -474,7 +542,9 @@ def save_latex_table(data, output_dir, ALLOWED_CATEGORIES, sf_type="b", cat_coll
                 r0, err_up, err_dn = res[TAU21_CENTRAL]
                 chosen_unc = method_info["compute"](res)
                 reweight_unc = compute_reweight_unc(res)
-                total_unc = math.sqrt(max(err_up, err_dn)**2 + chosen_unc**2 + reweight_unc**2)
+                sigproxy_unc = compute_signal_proxy_unc(res)
+                sf_alt = [f"{res[f'0.30_{v}'][0]:.3f}" if f"0.30_{v}" in res else "--" for v in SIGNAL_PROXY_VARIANTS]
+                total_unc = math.sqrt(max(err_up, err_dn)**2 + chosen_unc**2 + reweight_unc**2 + sigproxy_unc**2)
 
                 # scrittura riga tabella
                 year_label = year.replace("_", " ")
@@ -495,7 +565,7 @@ def save_latex_table(data, output_dir, ALLOWED_CATEGORIES, sf_type="b", cat_coll
                         cat_label = f"[{lo}, {hi}]"
                 else:
                     cat_label = cat
-                f.write(f"{year_label} & {msd_label} & {cat_label} & {r0:.3f} & {max(err_up, err_dn):.3f} & {chosen_unc:.3f} & {reweight_unc:.3f} & {total_unc:.3f} \\\\\n")
+                f.write(f"{year_label} & {msd_label} & {cat_label} & {r0:.3f} & {max(err_up, err_dn):.3f} & {chosen_unc:.3f} & {reweight_unc:.3f} & {sf_alt[0]} & {sf_alt[1]} & {sigproxy_unc:.3f} & {total_unc:.3f} \\\\\n")
                 f.write("\\hline\n")
 
         f.write("\\end{tabular}\n")
@@ -503,7 +573,11 @@ def save_latex_table(data, output_dir, ALLOWED_CATEGORIES, sf_type="b", cat_coll
         \\caption{{Scale factors $\\mathrm{{SF}}_\\mathrm{{{sf_type}}}$ for ParticleNet XbbVsQCD tagger WP = 0.75.
         $\\mathrm{{err_{{fit}}}}$ is the error coming from Combine fit, so statistics and systematics (pileup, lumi, isr, fsr, JER, JES, syst on light and c jets, Madgraph/Pythia QCD),
         {method_info['description']}, $\\tau_{{21}}^\\mathrm{{reweight}}$ is the systematic uncertainty related to the SF obtained after reweight
-        of MC to data (difference between the SF at nominal $\\tau_{{21}}$ cut at 0.30 with and without the reweight).}}\n
+        of MC to data (difference between the SF at nominal $\\tau_{{21}}$ cut at 0.30 with and without the reweight),
+        signal-proxy is the systematic uncertainty related to the difference in shape between the signal and the proxy:
+        $\\mathrm{{SF_{{sig.rew.}}}}$ is obtained by reweighting the b+bb MC to the signal in the ($m_\\mathrm{{SV}}$, tagger score) plane,
+        $\\mathrm{{SF_{{sig.rew.+data\\,rew.}}}}$ by additionally reweighting data to the reweighted MC in the pass+fail region,
+        and the uncertainty is the largest of the two deviations from the nominal SF.}}\n
         """)
         f.write("\\end{table}\n")
 
@@ -555,7 +629,7 @@ def save_correctionlib_json(data, output_dir, ALLOWED_CATEGORIES, sf_type="b", c
     """
     compute_chosen_unc = ERROR_METHOD_INFO[error_method]["compute"]
     keys = ["central", "up", "down", "up_rew", "down_rew", "up_tau21", "down_tau21",
-            "up_internalised", "down_internalised"]
+            "up_internalised", "down_internalised", "up_sigproxy", "down_sigproxy"]
     correct_dict = {key: {} for key in keys}
     up_keys = [k for k in keys if k.startswith("up")]
     down_keys = [k for k in keys if k.startswith("down")]
@@ -583,8 +657,9 @@ def save_correctionlib_json(data, output_dir, ALLOWED_CATEGORIES, sf_type="b", c
             tau21_unc = compute_tau21_unc(res)
             reweight_unc = compute_reweight_unc(res)
             chosen_unc = compute_chosen_unc(res)
-            total_up = math.sqrt(err_up**2 + chosen_unc**2 + reweight_unc**2)
-            total_down = math.sqrt(err_dn**2 + chosen_unc**2 + reweight_unc**2)
+            sigproxy_unc = compute_signal_proxy_unc(res)
+            total_up = math.sqrt(err_up**2 + chosen_unc**2 + reweight_unc**2 + sigproxy_unc**2)
+            total_down = math.sqrt(err_dn**2 + chosen_unc**2 + reweight_unc**2 + sigproxy_unc**2)
             if purity not in correct_dict["central"]:
                 for val in correct_dict.values():
                     val[purity] = {}
@@ -597,6 +672,8 @@ def save_correctionlib_json(data, output_dir, ALLOWED_CATEGORIES, sf_type="b", c
             correct_dict["down_tau21"][purity][pt] = r0 - tau21_unc
             correct_dict["up_internalised"][purity][pt] = r0 + chosen_unc
             correct_dict["down_internalised"][purity][pt] = r0 - chosen_unc
+            correct_dict["up_sigproxy"][purity][pt] = r0 + sigproxy_unc
+            correct_dict["down_sigproxy"][purity][pt] = r0 - sigproxy_unc
 
     if not purities_present:
         raise ValueError(
@@ -645,7 +722,7 @@ def save_correctionlib_json(data, output_dir, ALLOWED_CATEGORIES, sf_type="b", c
             inputs=[
                 cs.Variable(name="systematic", type="string",
                             description=f"'central' for nominal SF. 'up/down' for total SF variation "
-                                        f"(reweight #oplus {error_method}). Other 'up/down_X' for additional uncertainty breakdown."),
+                                        f"(reweight #oplus signal-proxy #oplus {error_method}). Other 'up/down_X' for additional uncertainty breakdown."),
                 cs.Variable(name="working_point", type="string", description="/".join(purities_present)),
                 cs.Variable(name="pt", type="real", description="FatJet pT"),
                 ],
@@ -703,7 +780,7 @@ def main():
     parser.add_argument("--SF-type", "-sf", default="b", help="Type of scale factor: b for SF_b, c for SF_c (default: b)")
     parser.add_argument("--tau21", "-t21", default="normal", help="tau21 collection scheme. options ['normal', 'all'] (default: 'normal')")
     parser.add_argument("--error-method", "-em", choices=list(ERROR_METHOD_INFO.keys()), default="internalised",
-                         help="Systematic combined (in quadrature) with the always-on tau21-reweight uncertainty "
+                         help="Systematic combined (in quadrature) with the always-on tau21-reweight and signal-proxy uncertainties "
                               "and the fit error to form the total up/down uncertainty: 'tau21' uses the tau21-cut "
                               "variation,"
                               "'internalised' adds nothing because the tau21 uncertainty is already a nuisance "
@@ -734,6 +811,10 @@ def main():
             sys_errors = plot_r_vs_category(year, data[year], os.path.join(year_out, f"SF{sf_type}_{category_collection}_{error_method}_vs_category_tau21_0p30.pdf"), ALLOWED_CATEGORIES, sf_type, error_method=error_method)
             sys_errors = plot_r_vs_category(year, data[year], os.path.join(year_out, f"SF{sf_type}_{category_collection}_{error_method}_vs_category_tau21_0p30.png"), ALLOWED_CATEGORIES, sf_type, error_method=error_method)
             print(f"[OK] Plotted SF vs category for {year}")
+
+            for ext in ("pdf", "png"):
+                if plot_alternative_fits(year, data[year], os.path.join(year_out, f"SF{sf_type}_{category_collection}_signal_proxy_alternative_fits.{ext}"), ALLOWED_CATEGORIES, sf_type):
+                    print(f"[OK] Plotted nominal vs signal-proxy alternative fits for {year}")
 
             with open(os.path.join(year_out, f"SF{sf_type}_{category_collection}_{error_method}_sys.json"), "w") as f:
                 json.dump(sys_errors, f, indent=2)

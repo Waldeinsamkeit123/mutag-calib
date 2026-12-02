@@ -10,6 +10,8 @@ mutag_calib/configs/signal_proxy/__pycache__/
 mutag_calib/workflows/__pycache__
 mutag_calib/lib/__pycache__
 mutag_calib/utils/stat/__pycache__/
+mutag_calib/scripts/__pycache__/
+mutag_calib/utils/__pycache__/
 pt_reweighting_run3
 pt_reweighting_run3_2024
 fit_templates_HHbbtt_run3

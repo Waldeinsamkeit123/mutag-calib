@@ -1,0 +1,20 @@
+# Signal-proxy reweighting of the b+bb MC jets to the signal shape in (mSV, tagger score).
+# The map is produced by mutag_calib/scripts/compute_signal_proxy_reweighting.py and has to be copied
+# (or the path below changed) before running configs/signal_proxy/fit_templates_HHbbbb_2024_signal_proxy.py
+signal_proxy_reweighting:
+  "2024":
+    # <binning> = binning version chosen in compute_signal_proxy_reweighting.py (--binning)
+    file: ${config_dir:}/signal_proxy_reweighting/HHbbbb/signal_proxy_GluGluHHto4B_2024_binA_reweighting.json
+    tagger: globalParT3_XbbVsQCD
+    msv_field: logsumcorrSVmass
+    # Flavors of the jets that are reweighted (the fitted "b" process is b + bb)
+    flavors:
+      - b
+      - bb
+    # MC samples whose b+bb jets are reweighted
+    samples:
+      - QCD_MuEnriched
+      - QCD_Madgraph
+      - VJets
+      - TTto4Q
+      - SingleTop

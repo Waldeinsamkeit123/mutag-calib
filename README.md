@@ -283,7 +283,8 @@ The most relevant options of `create_datacards.py` are:
 | Option | Description |
 |--------|-------------|
 | `--no-tau21-var` | Do not add the profiled `tau21_var_pass` / `tau21_var_fail` shape nuisances (use the external $\tau_{21}$ uncertainty instead). |
-| `--no-sigsyst` | Do not add the `signal_syst_pass` signal-shape nuisance. Needed when the input file contains no HH signal sample: by default the script stops if none is found. |
+| `--sigsyst` | Add the profiled `signal_syst_pass` signal-shape nuisance (needs an HH signal sample in the input file). Disabled by default: it is replaced by the external [signal-proxy systematic uncertainty](#signal-proxy-systematic-uncertainty). `--no-sigsyst` is still accepted and does nothing. |
+| `--signal-proxy-variable` | Histogram filled with the signal-proxy reweighting, used to build the alternative fits `tau21_0p30_sigrw` and `tau21_0p30_sigrw_datarw` (default: `<variable>_sigrw`). If it is not in the input file these fits are skipped. |
 | `--rebin-max-relerr X` | Merge consecutive bins of each channel until the total MC at the nominal $\tau_{21}$ cut has a relative statistical uncertainty below `X`. The same binning is applied to all processes, data and $\tau_{21}$ points. |
 | `-f`, `--filter-category` | Build only the categories whose name contains the given substring. |
 | `--category-prefix` | Build only the categories whose name starts with the given prefix (default `msd`). |
@@ -340,7 +341,7 @@ The script create_datacards.py defines the following systematic uncertainties in
 | AK8PFPuppi_JER              | Shape uncertainty from AK8 PFPuppi jet energy resolution (JER) variations.                              |
 | AK8PFPuppi_JES_Total        | Shape uncertainty from AK8 PFPuppi total jet energy scale (JES) variations.                             |
 | tau21_var_pass, tau21_var_fail | Profiled shape uncertainty on the choice of the tau21 cut, one uncorrelated nuisance per region. Only in the nominal (tau21 < 0.3) datacards. Disabled with `--no-tau21-var`. |
-| signal_syst_pass            | Shape uncertainty on the b process in the pass region, accounting for the shape difference between the signal and its proxy. Only in the nominal (tau21 < 0.3) datacards. Disabled with `--no-sigsyst`. |
+| signal_syst_pass            | Shape uncertainty on the b process in the pass region, accounting for the shape difference between the signal and its proxy. Only in the nominal (tau21 < 0.3) datacards. Disabled by default, enabled with `--sigsyst`. |
 
 The `light_norm` and `c_norm` lnN uncertainties are no longer included in the datacards.
 
@@ -354,6 +355,7 @@ In addition, the following "external" systematic uncertainties are summed in qua
 |-----------------------------|---------------------------------------------------------------------------------------------------|
 | tau21                        | Maximum difference between the nominal SF (tau21 < 0.3) and any of the alternative SF (tau21 < 0.15, 1.0), to account for the dependence on the tau21 cut. Alternative to the profiled `tau21_var_pass` / `tau21_var_fail` nuisances: use one or the other, not both.        |
 | Data / MC reweighting                        | Difference between the nominal SF (tau21 < 0.3) and the SF obtained by reweighting the fit variable in the inclusive pass+fail region, to account for the residual mismodelling in the fit variable. Always included.        |
+| Signal-proxy                        | Largest difference between the nominal SF (tau21 < 0.3) and the SFs of the two alternative fits `sigrw` and `sigrw_datarw`, to account for the difference in shape between the signal and the proxy (see [Signal-proxy systematic uncertainty](#signal-proxy-systematic-uncertainty)). Included whenever the alternative fits are available.        |
 
 The treatment of the $\tau_{21}$ uncertainty is chosen with the `--error-method` option of `make_SFs_plots.py` (see [Step 5](#step-5-save-the-scale-factors-in-a-json-file)):
 
@@ -376,7 +378,56 @@ The output file is `bbtag_AK8_scale_factors_for_<tagger>_<collection>_<error-met
 | `<tagger>_<SF-type>_wp_values` | `working_point` | Lower edge of the tagger score window of the working point, read from the `--wp-config` file. |
 | `<tagger>_<SF-type>_<collection>` | `systematic`, `working_point`, `pt` | Scale factor. |
 
-The `systematic` input can be `central`, `up` / `down` (total uncertainty: fit, Data / MC reweighting and the chosen $\tau_{21}$ method summed in quadrature), or one of the single components `up_rew` / `down_rew`, `up_tau21` / `down_tau21` and `up_internalised` / `down_internalised`. Outside the calibrated $p_T$ range and working points the SF is 1.0 with an uncertainty of 15% for the b SF and 40% for the c SF.
+The `systematic` input can be `central`, `up` / `down` (total uncertainty: fit, Data / MC reweighting, signal-proxy and the chosen $\tau_{21}$ method summed in quadrature), or one of the single components `up_rew` / `down_rew`, `up_sigproxy` / `down_sigproxy`, `up_tau21` / `down_tau21` and `up_internalised` / `down_internalised`. Outside the calibrated $p_T$ range and working points the SF is 1.0 with an uncertainty of 15% for the b SF and 40% for the c SF.
+
+
+## Signal-proxy systematic uncertainty
+
+The method assumes that the SFs measured on the g→bb proxy can be applied to a boosted signal (e.g. HH→4b), which holds if the tagger score has a similar shape in the signal and in the proxy. The residual difference is covered by an external systematic uncertainty, defined from two alternative fits at the nominal $\tau_{21}$ cut:
+
+| Fit | Folder | MC | Data |
+|-----|--------|----|------|
+| nominal | `tau21_0p30` | nominal | nominal |
+| `sigrw` | `tau21_0p30_sigrw` | b+bb jets of all the MC samples reweighted to the signal in the ($m_{SV}$, tagger score) plane | nominal |
+| `sigrw_datarw` | `tau21_0p30_sigrw_datarw` | as `sigrw` | reweighted in $m_{SV}$ to the reweighted MC in the inclusive pass+fail region, so that data/MC = 1 before the fit and only the difference in tagging efficiency is measured |
+
+The uncertainty is the envelope of the two, max(|SF(`sigrw`) − SF(nominal)|, |SF(`sigrw_datarw`) − SF(nominal)|), and is summed in quadrature with the other uncertainties by `make_SFs_plots.py`.
+
+The 2D map is computed for each $p_T$ bin from **normalized** distributions,
+
+$$w(m_{SV}, s) = \frac{S(m_{SV}, s)/\sum S}{P(m_{SV}, s)/\sum P},$$
+
+where $S$ is the signal (no muon tagging, no trigger and no $\tau_{21}$ requirement) and $P$ is the b+bb MC after the 3D ($p_T$, $\eta$, $\tau_{21}$) reweighting, with muon tagging and $\tau_{21}$ < 0.30. It therefore corrects only the shape and conserves the number of b+bb jets in the pass+fail region. The jets without SV ($m_{SV}$ underflow) are a bin of the map. Where the proxy statistics is not sufficient the weight falls back to the 1D ratio in the tagger score, and the weights are clipped (`--max-weight`). The data weights of `sigrw_datarw` are 1D in $m_{SV}$ and are the same for pass and fail: a 2D reweighting of data would force SF = 1 by construction.
+
+The configuration files are in `mutag_calib/configs/signal_proxy`:
+
+```bash
+# 1. (mSV, score, tau21 cut) histograms of the signal target and of the proxy MC + data, in several binnings
+pocket-coffea run --cfg mutag_calib/configs/signal_proxy/signal_target_HHbbbb_2024.py -o signal_target -e dask@lxplus -ro mutag_calib/configs/params/run_options.yaml
+pocket-coffea run --cfg mutag_calib/configs/signal_proxy/proxy_2d_HHbbbb_2024.py -o proxy_2d -e dask@lxplus -ro mutag_calib/configs/params/run_options.yaml --process-separately
+pocket-coffea merge-outputs -i proxy_2d -o proxy_2d/output_all.coffea   # if needed
+
+# 2. correlation between mSV and tagger score, and test of a 1D (mSV-only) reweighting
+python mutag_calib/scripts/signal_proxy_correlation.py --proxy proxy_2d/output_all.coffea --signal signal_target/output_all.coffea -o signal_proxy_correlation
+
+# 3. reweighting map (correctionlib), with the diagnostic and closure plots. The binning is chosen with --binning
+#    (fine, binA, binB, binC, defined in mutag_calib/configs/fatjet_base/custom/signal_proxy.py) or by rebinning the
+#    fine histogram with --rebin-msv / --score-edges
+python mutag_calib/scripts/compute_signal_proxy_reweighting.py --proxy proxy_2d/output_all.coffea --signal signal_target/output_all.coffea \
+    -o mutag_calib/configs/params/signal_proxy_reweighting/HHbbbb --binning binA
+
+# 4. fit templates with the additional "_sigrw" histograms. The map is set in
+#    mutag_calib/configs/params/signal_proxy_reweighting_HHbbbb.yaml
+pocket-coffea run --cfg mutag_calib/configs/signal_proxy/fit_templates_HHbbbb_2024_signal_proxy.py -o fit_templates_signal_proxy -e dask@lxplus -ro mutag_calib/configs/params/run_options.yaml --process-separately
+
+# 5. data/MC plots in all the categories: nominal, after the MC reweighting, after the MC + data reweighting
+python mutag_calib/scripts/plot_signal_proxy_datamc.py fit_templates_signal_proxy/output_all.coffea -o plots_signal_proxy --year 2024
+
+# 6. datacards (nominal + alternative fits), fits and scale factors as in Steps 3 to 5
+python mutag_calib/scripts/create_datacards.py fit_templates_signal_proxy/output_all.coffea --years 2024
+```
+
+The 2D reweighting is applied in `mutagAnalysisProcessor` on top of the 3D reweighting, only to the histograms listed in the workflow option `histograms_to_reweigh_signal_proxy`: the nominal and the reweighted templates are stored in the same output file. Since the data of `sigrw_datarw` are weighted, the statistical uncertainty of that fit is only approximate: only its central value is used.
 
 
 ## Simultaneous fit of the Loose/Medium/Tight working points
