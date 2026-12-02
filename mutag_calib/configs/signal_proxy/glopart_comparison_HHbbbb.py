@@ -74,6 +74,9 @@ for coll in collections:
     variables[f"{coll}_ptrel_leadmuon"] = HistConf([Axis(name=f"{coll}_ptrel_leadmuon", coll=coll, field="ptrel_leadmuon",
                                                            label=r"Leading muon $p_{T}^{rel}$ [GeV]", bins=80, start=0, stop=40)]
     )
+    variables[f"{coll}_nSVMatchedToFatJetGood"] = HistConf([Axis(name=f"{coll}_nSVMatchedToFatJetGood", coll=coll, field="nSVMatchedToFatJetGood",
+                                                           type="int", label=r"Number of SV in the FatJet", bins=12, start=0, stop=12)]
+    )
     variables[f"{coll}_pt_eta"] = HistConf(
         [ Axis(name=f"{coll}_pos", coll=coll, field="pos", type="int", label=r"FatJet position", bins=2, start=0, stop=2),
           Axis(name=f"{coll}_pt", coll=coll, field="pt", type="variable", label=r"FatJet $p_{T}$ [GeV]",
@@ -143,13 +146,13 @@ cfg = Configurator(
 
     preselections = [get_nObj_min(1, parameters.object_preselection["FatJet"]["pt"], "FatJetGood")],
     categories = {
-        # "pt300msd30" : [get_ptmsd(300., 30.)],
+        "pt300msd30" : [get_ptmsd(300., 30.)],
         # "pt300msd80" : [get_ptmsd(300., 80.)],
         # "pt300msd30to210" : [get_ptmsd_window(300., 30., 210.)],
-        # "pt300msd80to170" : [get_ptmsd_window(300., 80., 170.)],
+        "pt300msd80to170" : [get_ptmsd_window(300., 80., 170.)],
         # "pt250msd50mreg50to200bbtag05": [get_ptmsd(250., 50.), get_mregbin(50., 200.), get_tagger_pass(["btag"], 0.05)],
         # "pt250msd50mreg50to200bbtag65": [get_ptmsd(250., 50.), get_mregbin(50., 200.), get_tagger_pass(["btag"], 0.65)],
-        "pt250msd50mreg50to200": [get_ptmsd(250., 50.), get_mregbin(50., 200.)],
+        #"pt250msd50mreg50to200": [get_ptmsd(250., 50.), get_mregbin(50., 200.)],
     },
 
     weights_classes = common_weights + [SF_trigger_prescale],
