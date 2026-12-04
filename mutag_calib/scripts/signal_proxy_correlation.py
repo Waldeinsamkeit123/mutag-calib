@@ -23,6 +23,10 @@ import yaml
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import mplhep as hep
+hep.style.use("CMS")
+
+COM = 13.6  # TeV, Run 3
 from pathlib import Path
 from coffea.util import load
 
@@ -113,22 +117,24 @@ def main():
         score_centers = 0.5 * (score_edges[1:] + score_edges[:-1])
 
         summary[cat] = {"correlation": {}, "fraction_without_SV": {}}
-        fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+        fig, axes = plt.subplots(1, 2, figsize=(22, 10))
         for name, (val, var, _, _) in distributions.items():
             val = np.clip(val, 0, None)
             core = val[1:-1]  # jets with SV, in range
             rho = weighted_correlation(core, msv_centers, score_centers)
             summary[cat]["correlation"][name] = rho
             summary[cat]["fraction_without_SV"][name] = float(val[0].sum() / val.sum()) if val.sum() > 0 else float("nan")
-            axes[0].plot(msv_centers, profile(core, score_centers, axis=1), marker=".", label=f"{name} ($\\rho$ = {rho:.3f})")
-            axes[1].plot(score_centers, profile(core, msv_centers, axis=0), marker=".", label=name)
+            axes[0].plot(msv_centers, profile(core, score_centers, axis=1), marker="o", ms=5, lw=2, label=f"{name} ($\\rho$ = {rho:.3f})")
+            axes[1].plot(score_centers, profile(core, msv_centers, axis=0), marker="o", ms=3, lw=2, label=name)
         axes[0].set_xlabel(r"log($\sum m^{corr}_{SV}$)")
         axes[0].set_ylabel(r"$\langle$ score $\rangle$")
         axes[1].set_xlabel(f"{args.tagger}")
         axes[1].set_ylabel(r"$\langle$ log($\sum m^{corr}_{SV}$) $\rangle$")
-        axes[0].legend(fontsize=8)
-        fig.suptitle(f"Profiles - {cat} (jets with at least one SV)", fontsize=10)
-        fig.tight_layout()
+        axes[0].legend(fontsize=16)
+        for ax in axes:
+            hep.cms.label("Preliminary", data=True, year=args.year, com=COM, ax=ax, fontsize=20)
+        fig.suptitle(f"Profiles - {cat} (jets with at least one SV)", fontsize=20, y=0.995)
+        fig.tight_layout(rect=[0, 0, 1, 0.97])
         fig.savefig(os.path.join(args.output, f"profiles_{cat}.png"))
         plt.close(fig)
 
@@ -154,7 +160,7 @@ def main():
         summary[cat]["wp_efficiency"] = {name: wp_efficiencies(val, wp_edges_arr, wp_dict) for name, val in reweighted.items()}
 
         # mSV shape after each reweighting: the 1D score reweighting does not fix mSV if the variables are correlated
-        fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+        fig, axes = plt.subplots(1, 2, figsize=(22, 10))
         width = msv_edges[1] - msv_edges[0]
         x_msv = np.concatenate([[msv_edges[0] - width], msv_edges, [msv_edges[-1] + width]])
         x_score = np.arange(len(wp_edges_arr))
@@ -162,18 +168,21 @@ def main():
                   "proxy b+bb, 1D score rew.": ("tab:green", "--"), "proxy b+bb, 2D rew.": ("tab:red", ":")}
         for name, val in reweighted.items():
             color, ls = styles[name]
-            axes[0].stairs(val.sum(axis=1) / val.sum(), x_msv, label=name, color=color, ls=ls, lw=1.5)
-            axes[1].stairs(val.sum(axis=0) / val.sum(), x_score, label=name, color=color, ls=ls, lw=1.5)
+            hep.histplot(val.sum(axis=1) / val.sum(), bins=x_msv, histtype="step", label=name, color=color, ls=ls, lw=2, ax=axes[0])
+            hep.histplot(val.sum(axis=0) / val.sum(), bins=x_score, histtype="step", label=name, color=color, ls=ls, lw=2, ax=axes[1])
         axes[0].set_xlabel(r"log($\sum m^{corr}_{SV}$)  [first/last bin: under/overflow]")
         axes[1].set_xlabel(f"{args.tagger} (WP bins)")
         axes[1].set_xticks(x_score)
         axes[1].set_xticklabels([f"{e:g}" for e in wp_edges_arr])
         for ax in axes:
-            ax.set_ylabel("normalized")
+            ax.set_ylabel("Normalized")
             ax.set_yscale("log")
-        axes[0].legend(fontsize=8)
-        fig.suptitle(f"1D vs 2D reweighting - {cat}", fontsize=10)
-        fig.tight_layout()
+            hep.cms.label("Preliminary", data=False, year=args.year, com=COM, ax=ax, fontsize=20)
+        axes[1].minorticks_off()
+        axes[1].tick_params(axis="y", which="minor", left=True, right=True)
+        axes[0].legend(fontsize=16, loc="lower center")
+        fig.suptitle(f"1D vs 2D reweighting - {cat}", fontsize=20, y=0.995)
+        fig.tight_layout(rect=[0, 0, 1, 0.97])
         fig.savefig(os.path.join(args.output, f"reweighting_1d_vs_2d_{cat}.png"))
         plt.close(fig)
 

@@ -27,6 +27,14 @@ import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import mplhep as hep
+hep.style.use("CMS")
+
+COM = 13.6  # TeV, Run 3
+
+
+def cms_label(ax, year=None):
+    hep.cms.label("Preliminary", data=False, year=year, com=COM, ax=ax, fontsize=20)
 import correctionlib
 import correctionlib.schemav2 as cs
 from coffea.util import load
@@ -50,12 +58,12 @@ def load_arrays(hvar, samples, year, cat, tagger, tau21_cut, rebin_msv_factor, s
     return val, var, msv_edges, sc_edges
 
 
-def plot_map(arr, msv_edges, score_edges, title, outfile, zlabel, log=False, vmin=None, vmax=None, cmap="viridis"):
+def plot_map(arr, msv_edges, score_edges, title, outfile, zlabel, log=False, vmin=None, vmax=None, cmap="viridis", year=None):
     """2D plot with one equal-width cell per score bin. The first/last mSV columns are the under/overflow."""
     width = msv_edges[1] - msv_edges[0]
     x_edges = np.concatenate([[msv_edges[0] - width], msv_edges, [msv_edges[-1] + width]])
     y_edges = np.arange(len(score_edges))
-    fig, ax = plt.subplots(figsize=(11, 6))
+    fig, ax = plt.subplots(figsize=(16, 10))
     data = np.ma.masked_invalid(arr.T)
     norm = None
     if log:
@@ -67,25 +75,27 @@ def plot_map(arr, msv_edges, score_edges, title, outfile, zlabel, log=False, vmi
     mesh = ax.pcolormesh(x_edges, y_edges, data, norm=norm, vmin=vmin, vmax=vmax, cmap=cmap)
     fig.colorbar(mesh, ax=ax, label=zlabel)
     ax.set_yticks(y_edges)
-    ax.set_yticklabels([f"{e:g}" for e in score_edges], fontsize=6 if len(score_edges) > 25 else 9)
+    ax.set_yticklabels([f"{e:g}" for e in score_edges], fontsize=10 if len(score_edges) > 25 else 20)
+    ax.minorticks_off()
     if len(score_edges) > 40:
         for i, label in enumerate(ax.get_yticklabels()):
             label.set_visible(i % 10 == 0)
     ax.axvline(msv_edges[0], color="k", ls="--", lw=0.8)
     ax.axvline(msv_edges[-1], color="k", ls="--", lw=0.8)
-    ax.set_xlabel(r"log($\sum m^{corr}_{SV}$)   [first/last column: under/overflow, i.e. no SV / above range]")
+    ax.set_xlabel(r"log($\sum m^{corr}_{SV}$)   [first/last column: no SV / above range]")
     ax.set_ylabel("tagger score (bin edges)")
-    ax.set_title(title, fontsize=10)
-    fig.tight_layout()
+    cms_label(ax, year)
+    fig.suptitle(title, fontsize=20, y=0.995)
+    fig.tight_layout(rect=[0, 0, 1, 0.97])
     fig.savefig(outfile)
     plt.close(fig)
 
 
-def plot_closure(sig, proxy, w, msv_edges, score_edges, title, outfile):
+def plot_closure(sig, proxy, w, msv_edges, score_edges, title, outfile, year=None):
     """Normalized 1D projections of signal, proxy and reweighted proxy."""
     sig, proxy = np.clip(sig, 0, None), np.clip(proxy, 0, None)
     rew = proxy * w
-    fig, axes = plt.subplots(2, 2, figsize=(13, 8), sharex="col", gridspec_kw={"height_ratios": [3, 1]})
+    fig, axes = plt.subplots(2, 2, figsize=(22, 11), sharex="col", gridspec_kw={"height_ratios": [3, 1], "hspace": 0.06})
     width = msv_edges[1] - msv_edges[0]
     x_msv = np.concatenate([[msv_edges[0] - width], msv_edges, [msv_edges[-1] + width]])
     x_score = np.arange(len(score_edges))
@@ -100,43 +110,47 @@ def plot_closure(sig, proxy, w, msv_edges, score_edges, title, outfile):
             "proxy b+bb reweighted": (rew.sum(axis=axis) / rew.sum(), "tab:red"),
         }
         for label, (y, color) in projections.items():
-            ax.stairs(y, edges, label=label, color=color, lw=1.5, ls="--" if "reweighted" in label else "-")
-        ax.set_ylabel("normalized")
+            hep.histplot(y, bins=edges, histtype="step", label=label, color=color, lw=2, ls="--" if "reweighted" in label else "-", ax=ax)
+        ax.set_ylabel("Normalized")
         ax.set_yscale("log")
-        ax.legend(fontsize=9)
+        ax.set_xlabel("")
+        ax.legend(fontsize=18)
+        cms_label(ax, year)
         ref = projections["signal"][0]
         for label, (y, color) in projections.items():
             if label == "signal":
                 continue
             with np.errstate(divide="ignore", invalid="ignore"):
-                rax.stairs(np.where(ref > 0, y / ref, np.nan), edges, color=color, lw=1.5)
-        rax.axhline(1, color="k", lw=0.8)
+                hep.histplot(np.where(ref > 0, y / ref, np.nan), bins=edges, histtype="step", color=color, lw=2, ax=rax)
+        rax.axhline(1, color="k", lw=1, ls="--")
         rax.set_ylim(0, 2)
         rax.set_ylabel("/ signal")
         rax.set_xlabel(xlabel)
         if col == 1:
             rax.set_xticks(x_score)
-            rax.set_xticklabels([f"{e:g}" for e in score_edges], rotation=90, fontsize=6 if len(score_edges) > 25 else 9)
+            rax.set_xticklabels([f"{e:g}" for e in score_edges], rotation=90, fontsize=10 if len(score_edges) > 25 else 20)
+            rax.minorticks_off()
             if len(score_edges) > 40:
                 for i, tick in enumerate(rax.get_xticklabels()):
                     tick.set_visible(i % 10 == 0)
-    fig.suptitle(title, fontsize=10)
-    fig.tight_layout()
+    fig.suptitle(title, fontsize=20, y=0.985)
+    fig.subplots_adjust(left=0.07, right=0.98, top=0.9, bottom=0.14, wspace=0.2)
     fig.savefig(outfile)
     plt.close(fig)
 
 
-def plot_weight_spectrum(w, proxy, title, outfile, max_weight):
+def plot_weight_spectrum(w, proxy, title, outfile, max_weight, year=None):
     proxy = np.clip(proxy, 0, None)
-    fig, ax = plt.subplots(figsize=(7, 5))
+    fig, ax = plt.subplots(figsize=(10, 10))
     bins = np.linspace(0, max(max_weight, float(w.max())) * 1.05, 60)
-    ax.hist(w.ravel(), bins=bins, histtype="step", label="bins of the map", density=True)
-    ax.hist(w.ravel(), bins=bins, weights=proxy.ravel(), histtype="step", label="weighted by the proxy yield", density=True)
-    ax.set_xlabel("weight")
+    h_bins, _ = np.histogram(w.ravel(), bins=bins, density=True)
+    h_yield, _ = np.histogram(w.ravel(), bins=bins, weights=proxy.ravel(), density=True)
+    hep.histplot([h_bins, h_yield], bins=bins, histtype="step", lw=2, label=["bins of the map", "weighted by the proxy yield"], ax=ax)
+    ax.set_xlabel("Weight")
     ax.set_ylabel("a.u.")
     ax.set_yscale("log")
-    ax.legend()
-    ax.set_title(title, fontsize=10)
+    ax.legend(title=title, fontsize=18, title_fontsize=16)
+    cms_label(ax, year)
     fig.tight_layout()
     fig.savefig(outfile)
     plt.close(fig)
@@ -223,17 +237,17 @@ def main():
         tag = f"{label}_{cat}"
         sig_c, proxy_c = np.clip(sig, 0, None), np.clip(proxy, 0, None)
         plot_map(sig_c / sig_c.sum(), msv_edges, score_edges, f"Signal (normalized) - {cat}",
-                 os.path.join(args.output, f"signal_{tag}.png"), "fraction of jets", log=True)
+                 os.path.join(args.output, f"signal_{tag}.png"), "fraction of jets", log=True, year=args.year)
         plot_map(proxy_c / proxy_c.sum(), msv_edges, score_edges, f"Proxy b+bb (normalized) - {cat}",
-                 os.path.join(args.output, f"proxy_{tag}.png"), "fraction of jets", log=True)
+                 os.path.join(args.output, f"proxy_{tag}.png"), "fraction of jets", log=True, year=args.year)
         plot_map(w, msv_edges, score_edges, f"Signal / proxy weights - {cat}",
-                 os.path.join(args.output, f"weights_{tag}.png"), "weight", log=True, cmap="coolwarm")
+                 os.path.join(args.output, f"weights_{tag}.png"), "weight", log=True, cmap="coolwarm", year=args.year)
         with np.errstate(divide="ignore", invalid="ignore"):
             relerr = np.where(proxy_c > 0, np.sqrt(proxy_var) / proxy_c, np.nan)
         plot_map(relerr, msv_edges, score_edges, f"Proxy b+bb relative stat. uncertainty - {cat}",
-                 os.path.join(args.output, f"proxy_relerr_{tag}.png"), "relative uncertainty", vmin=0, vmax=1)
-        plot_closure(sig, proxy, w, msv_edges, score_edges, f"Closure - {cat}", os.path.join(args.output, f"closure_{tag}.png"))
-        plot_weight_spectrum(w, proxy, f"Weights - {cat}", os.path.join(args.output, f"weight_spectrum_{tag}.png"), args.max_weight)
+                 os.path.join(args.output, f"proxy_relerr_{tag}.png"), "relative uncertainty", vmin=0, vmax=1, year=args.year)
+        plot_closure(sig, proxy, w, msv_edges, score_edges, f"Closure - {cat}", os.path.join(args.output, f"closure_{tag}.png"), year=args.year)
+        plot_weight_spectrum(w, proxy, f"Weights - {cat}", os.path.join(args.output, f"weight_spectrum_{tag}.png"), args.max_weight, year=args.year)
 
     # Build the correction: (pt, mSV, score) -> weight. The mSV under/overflow bins are delimited by the sentinel edges.
     msv_edges_full = [-SIGNAL_PROXY_MSV_SENTINEL] + [float(e) for e in msv_edges] + [SIGNAL_PROXY_MSV_SENTINEL]

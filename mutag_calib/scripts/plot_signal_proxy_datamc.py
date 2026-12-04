@@ -24,6 +24,10 @@ import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import mplhep as hep
+hep.style.use("CMS")
+
+COM = 13.6  # TeV, Run 3
 from coffea.util import load
 
 from mutag_calib.configs.fatjet_base.custom.signal_proxy import SIGRW_SUFFIX, msv_score_histname
@@ -87,56 +91,64 @@ def hist_1d(hvar, samples, year, cats):
     return total, edges
 
 
-def draw_datamc(ax, rax, edges, mc, data, title, xlabel, xticklabels=None, log=True):
-    """Stack of the MC flavors with data and the data/MC ratio."""
+def draw_datamc(ax, rax, edges, mc, data, title, xlabel, xticklabels=None, log=True, year=None):
+    """Stack of the MC flavors with data and the data/MC ratio (mplhep CMS style)."""
     centers = 0.5 * (edges[1:] + edges[:-1])
     bottom = np.zeros(len(centers))
     mc_var = np.zeros(len(centers))
+    stack, colors, labels = [], [], []
     for flavor in FLAVORS:
         if mc.get(flavor) is None:
             continue
         val = np.clip(mc[flavor][0], 0, None)
-        ax.stairs(bottom + val, edges, baseline=bottom, fill=True, color=COLORS[flavor], label=LABELS[flavor])
+        stack.append(val)
+        colors.append(COLORS[flavor])
+        labels.append(LABELS[flavor])
         bottom = bottom + val
         mc_var = mc_var + mc[flavor][1]
+    if stack:
+        hep.histplot(stack, bins=edges, stack=True, histtype="fill", color=colors, label=labels, ax=ax)
     mc_err = np.sqrt(mc_var)
-    ax.stairs(bottom + mc_err, edges, baseline=bottom - mc_err, fill=True, color="gray", alpha=0.4, hatch="////", lw=0, label="MC stat.")
+    ax.stairs(bottom + mc_err, edges, baseline=bottom - mc_err, fill=True, facecolor="none", edgecolor="gray", hatch="////", lw=0, label="MC stat.")
     if data is not None:
-        ax.errorbar(centers, data[0], yerr=np.sqrt(data[1]), fmt="ko", ms=3, label="Data")
+        hep.histplot(data[0], bins=edges, yerr=np.sqrt(data[1]), histtype="errorbar", color="k", markersize=6, label="Data", ax=ax)
         with np.errstate(divide="ignore", invalid="ignore"):
             ratio = np.where(bottom > 0, data[0] / bottom, np.nan)
             ratio_err = np.where(bottom > 0, np.sqrt(data[1]) / bottom, np.nan)
             band = np.where(bottom > 0, mc_err / bottom, 0.0)
-        rax.errorbar(centers, ratio, yerr=ratio_err, fmt="ko", ms=3)
-        rax.stairs(1 + band, edges, baseline=1 - band, fill=True, color="gray", alpha=0.4, lw=0)
+        hep.histplot(ratio, bins=edges, yerr=np.nan_to_num(ratio_err), histtype="errorbar", color="k", markersize=6, ax=rax)
+        rax.stairs(1 + band, edges, baseline=1 - band, fill=True, facecolor="none", edgecolor="gray", hatch="////", lw=0)
         ntot_mc, ntot_data = bottom.sum(), data[0].sum()
         if ntot_mc > 0:
             title += f"\ndata/MC = {ntot_data / ntot_mc:.3f}"
-    rax.axhline(1, color="k", lw=0.8)
+    rax.axhline(1, color="k", lw=1, ls="--")
     rax.set_ylim(0.5, 1.5)
+    rax.set_xlim(edges[0], edges[-1])
     rax.set_ylabel("Data / MC")
     rax.set_xlabel(xlabel)
     if xticklabels is not None:
         rax.set_xticks(edges)
         rax.set_xticklabels(xticklabels)
-    ax.set_title(title, fontsize=9)
+    ax.set_xlabel("")
     ax.set_ylabel("Jets")
     if log:
         ax.set_yscale("log")
         positive = bottom[bottom > 0]
         if positive.size:
-            ax.set_ylim(max(positive.min() * 0.3, 1e-2), bottom.max() * 30)
-    ax.legend(fontsize=8, ncol=2)
+            # headroom for the legend
+            ax.set_ylim(max(positive.min() * 0.3, 1e-2), bottom.max() * 500)
+    hep.cms.label("Preliminary", data=True, year=year, com=COM, ax=ax, fontsize=20)
+    ax.legend(title=title, fontsize=17, title_fontsize=17, ncol=2, loc="upper right")
 
 
-def make_figure(stages, edges, xlabel, suptitle, outfile, xticklabels=None):
+def make_figure(stages, edges, xlabel, suptitle, outfile, xticklabels=None, year=None):
     """stages: {stage: (mc_by_flavor, data)}"""
     n = len(stages)
-    fig, axes = plt.subplots(2, n, figsize=(6.2 * n, 6.5), sharex="col", gridspec_kw={"height_ratios": [3, 1]}, squeeze=False)
+    fig, axes = plt.subplots(2, n, figsize=(11 * n, 11), sharex="col", gridspec_kw={"height_ratios": [3, 1], "hspace": 0.06}, squeeze=False)
     for i, (stage, (mc, data)) in enumerate(stages.items()):
-        draw_datamc(axes[0, i], axes[1, i], edges, mc, data, STAGE_TITLES[stage], xlabel, xticklabels=xticklabels)
-    fig.suptitle(suptitle, fontsize=10)
-    fig.tight_layout()
+        draw_datamc(axes[0, i], axes[1, i], edges, mc, data, STAGE_TITLES[stage], xlabel, xticklabels=xticklabels, year=year)
+    fig.suptitle(suptitle, fontsize=22, y=0.985)
+    fig.subplots_adjust(left=0.07 * 2 / n, right=1 - 0.02 * 2 / n, top=0.9, bottom=0.11, wspace=0.22)
     for ext in ("png", "pdf"):
         fig.savefig(f"{outfile}.{ext}")
     plt.close(fig)
@@ -202,8 +214,8 @@ def main():
             data_rw = (data[0] * data_weights[parent], data[1] * data_weights[parent] ** 2)
             stages = {"nominal": (mc_nom, data), "sigrw": (mc_rw, data), "sigrw_datarw": (mc_rw, data_rw)}
             make_figure(stages, edges, r"log($\sum m^{corr}_{SV}$)",
-                        f"{args.year}  {parent}  [{label}]  $\\tau_{{21}}$ < {args.tau21_cut:.2f}",
-                        os.path.join(outdir, f"mSV_{parent}_{label}"))
+                        f"{parent}  [{label}]  $\\tau_{{21}}$ < {args.tau21_cut:.2f}",
+                        os.path.join(outdir, f"mSV_{parent}_{label}"), year=args.year)
             # Closure checks of the definitions
             if label == "passfail":
                 b_nom, b_rw = mc_nom["b"][0].sum(), mc_rw["b"][0].sum()
@@ -242,8 +254,8 @@ def main():
                 stages[stage] = (mc, data)
             x = np.arange(len(score_edges), dtype=float)
             make_figure(stages, x, f"{args.tagger} (WP bins)",
-                        f"{args.year}  {ptbin}  [pass+fail]  $\\tau_{{21}}$ < {args.tau21_cut:.2f}",
-                        os.path.join(outdir, f"score_{ptbin}_passfail"), xticklabels=[f"{e:g}" for e in score_edges])
+                        f"{ptbin}  [pass+fail]  $\\tau_{{21}}$ < {args.tau21_cut:.2f}",
+                        os.path.join(outdir, f"score_{ptbin}_passfail"), xticklabels=[f"{e:g}" for e in score_edges], year=args.year)
         print(f"Score plots saved in {outdir}")
     else:
         print(f"[WARN] Histograms {h3_nom} / {h3_rw} not found: skipping the tagger score plots")
@@ -276,8 +288,8 @@ def main():
                     data, _ = hist_1d(variables[variable], groups["data"], args.year, cat_list)
                     stages[stage] = (mc, data)
                 make_figure(stages, edges, dense[0].label or variable,
-                            f"{args.year}  {parent}  [{label}]  (no $\\tau_{{21}}$ cut)",
-                            os.path.join(outdir, f"{variable}_{parent}_{label}"))
+                            f"{parent}  [{label}]  (no $\\tau_{{21}}$ cut)",
+                            os.path.join(outdir, f"{variable}_{parent}_{label}"), year=args.year)
         print(f"{variable} plots saved in {outdir}")
 
 

@@ -478,40 +478,45 @@ def plot_r_vs_category_ROOT(year, cats, r, err_fit_up, err_fit_dn, chosen_err, r
     c.Close()
 
 def plot_alternative_fits(year, data, outname, ALLOWED_CATEGORIES, sf_type):
-    """Nominal SF compared with the alternative fits defining the signal-proxy systematic."""
+    """Nominal SF compared with the alternative fits defining the signal-proxy systematic (mplhep CMS style)."""
+    import mplhep as hep
     cats = [c for c in ALLOWED_CATEGORIES if c in data and any(f"0.30_{v}" in data[c] for v in SIGNAL_PROXY_VARIANTS)]
     if not cats:
         return False
     os.makedirs(os.path.dirname(outname), exist_ok=True)
     x = np.arange(len(cats))
-    fig, ax = plt.subplots(figsize=(max(8, 0.9 * len(cats) + 3), 6))
-    series = [(TAU21_CENTRAL, "nominal", "k", "o", 0.0),
-              ("0.30_sigrw", "b+bb MC reweighted to signal", "tab:red", "s", -0.2),
-              ("0.30_sigrw_datarw", "+ data reweighted to MC", "tab:blue", "^", 0.2)]
-    for key, label, color, marker, shift in series:
-        idx = [i for i, c in enumerate(cats) if key in data[c]]
-        if not idx:
-            continue
-        vals = np.array([data[cats[i]][key] for i in idx])
-        ax.errorbar(x[idx] + shift, vals[:, 0], yerr=[vals[:, 2], vals[:, 1]], fmt=marker, color=color, label=label, capsize=3)
-    r0 = np.array([data[c][TAU21_CENTRAL][0] for c in cats])
-    sp = np.array([compute_signal_proxy_unc(data[c]) for c in cats])
-    ax.bar(x, 2 * sp, bottom=r0 - sp, width=0.7, color="gray", alpha=0.25, label="signal-proxy uncertainty (envelope)")
-    labels = []
-    for c in cats:
-        m = re.search(r"Pt-(\d+)to(\d+|Inf)", c)
-        pt_label = c if not m else (f">{m.group(1)}" if m.group(2) == "Inf" else f"{m.group(1)}-{m.group(2)}")
-        labels.append(f"{pt_label}\n{c.split('_')[-1]}")
-    ax.set_xticks(x)
-    ax.set_xticklabels(labels, fontsize=8)
-    ax.set_xlabel(r"$p_{T}$ [GeV] / working point")
-    ax.set_ylabel(f"SF$_{{{sf_type}}}$")
-    ax.set_title(f"{year}: nominal vs signal-proxy alternative fits", fontsize=10)
-    ax.grid(axis="y", alpha=0.4)
-    ax.legend(fontsize=8)
-    fig.tight_layout()
-    fig.savefig(outname)
-    plt.close(fig)
+    # The CMS style is applied to this figure only, not to the other plots of the script
+    with plt.style.context(hep.style.CMS):
+        fig, ax = plt.subplots(figsize=(max(12, 1.5 * len(cats) + 4), 10))
+        series = [(TAU21_CENTRAL, "nominal", "k", "o", 0.0),
+                  ("0.30_sigrw", "b+bb MC reweighted to signal", "tab:red", "s", -0.2),
+                  ("0.30_sigrw_datarw", "+ data reweighted to MC", "tab:blue", "^", 0.2)]
+        for key, label, color, marker, shift in series:
+            idx = [i for i, c in enumerate(cats) if key in data[c]]
+            if not idx:
+                continue
+            vals = np.array([data[cats[i]][key] for i in idx])
+            ax.errorbar(x[idx] + shift, vals[:, 0], yerr=[vals[:, 2], vals[:, 1]], fmt=marker, ms=8, color=color, label=label, capsize=4)
+        r0 = np.array([data[c][TAU21_CENTRAL][0] for c in cats])
+        sp = np.array([compute_signal_proxy_unc(data[c]) for c in cats])
+        ax.bar(x, 2 * sp, bottom=r0 - sp, width=0.7, color="gray", alpha=0.25, label="signal-proxy uncertainty (envelope)")
+        labels = []
+        for c in cats:
+            m = re.search(r"Pt-(\d+)to(\d+|Inf)", c)
+            pt_label = c if not m else (f">{m.group(1)}" if m.group(2) == "Inf" else f"{m.group(1)}-{m.group(2)}")
+            labels.append(f"{pt_label}\n{c.split('_')[-1]}")
+        ax.set_xticks(x)
+        ax.set_xticklabels(labels, fontsize=16)
+        ax.minorticks_off()
+        ax.tick_params(axis="y", which="minor", left=True, right=True)
+        ax.set_xlabel(r"$p_{T}$ [GeV] / working point")
+        ax.set_ylabel(f"SF$_{{{sf_type}}}$")
+        hep.cms.label("Preliminary", data=True, year=str(year), com=13.6, ax=ax)
+        ax.grid(axis="y", alpha=0.4)
+        ax.legend(fontsize=18)
+        fig.tight_layout()
+        fig.savefig(outname)
+        plt.close(fig)
     return True
 
 
