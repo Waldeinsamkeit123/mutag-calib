@@ -932,130 +932,6 @@ def get_1d_histogram_reweighed(h2d_dict, tau21_cut, samples, years, parent_categ
     return _ret(h1d_dict, weights)
 
 
-def get_1d_histogram_data_reweighed(h2d_dict, tau21_cut, samples, years, parent_category, return_weights=False):
-    """Return 1D histograms with DATA reweighted to the MC (b+c+light).
-
-    Mirror of get_1d_histogram_reweighed: for the specified year(s) and parent category, a bin-by-bin
-    weight w = MC / data is computed in the *inclusive pass+fail region* of the fit variable, and applied
-    to the data templates of both the pass and fail categories, leaving the MC unchanged.
-    After the reweighting data/MC = 1 in the pass+fail region, while the pass/fail fraction of data in
-    each bin of the fit variable is preserved.
-
-    Note: the reweighted data are no longer integer counts, so the statistical uncertainty of a fit
-    to these templates is only approximate.
-    """
-    if isinstance(years, str):
-        years = [years]
-
-    def _ret(histo, weight):
-        return (histo, weight) if return_weights else histo
-
-    h1d_dict = get_1d_histogram(h2d_dict, tau21_cut)
-
-    mc_sample_names = set(samples["light"] + samples["c"] + samples["b"])
-    data_sample_names = set(samples["data_obs"])
-    pass_fail = (f"{parent_category}-pass", f"{parent_category}-fail")
-
-    def _cat_indices(h):
-        return [h.axes["cat"].index(label) for label in pass_fail if label in list(h.axes["cat"])]
-
-    mc_sum, data_sum = None, None
-    for proc_name, ds_dict in h1d_dict.items():
-        is_mc, is_data = proc_name in mc_sample_names, proc_name in data_sample_names
-        if not (is_mc or is_data):
-            continue
-        for ds, h in ds_dict.items():
-            if not any(y in ds for y in years):
-                continue
-            cat_indices = _cat_indices(h)
-            if not cat_indices:
-                continue
-            values = h.view(flow=False)["value"]
-            if "variation" in h.axes.name:
-                proj = values[cat_indices, h.axes["variation"].index("nominal"), :].sum(axis=0)
-            else:
-                proj = values[cat_indices, :].sum(axis=0)
-            if is_mc:
-                mc_sum = proj if mc_sum is None else mc_sum + proj
-            else:
-                data_sum = proj if data_sum is None else data_sum + proj
-
-    if mc_sum is None or data_sum is None:
-        return _ret(h1d_dict, None)
-
-    # Bin-by-bin weights; default to 1 when data is zero
-    with np.errstate(divide="ignore", invalid="ignore"):
-        weights = np.where(data_sum > 0.0, mc_sum / data_sum, 1.0)
-        weights = np.nan_to_num(weights, nan=1.0, posinf=1.0, neginf=1.0)
-    print(f"[data reweighting] {parent_category}: MC/data weights = {np.round(weights, 3)}")
-
-    for proc_name, ds_dict in h1d_dict.items():
-        if proc_name not in data_sample_names:
-            continue
-        for ds, h in ds_dict.items():
-            if not any(y in ds for y in years):
-                continue
-            cat_indices = _cat_indices(h)
-            view = h.view(flow=False)
-            if "variation" in h.axes.name:
-                view["value"][cat_indices, :, :] *= weights[np.newaxis, np.newaxis, :]
-                view["variance"][cat_indices, :, :] *= weights[np.newaxis, np.newaxis, :] ** 2
-            else:
-                view["value"][cat_indices, :] *= weights[np.newaxis, :]
-                view["variance"][cat_indices, :] *= weights[np.newaxis, :] ** 2
-
-    return _ret(h1d_dict, weights)
-
-
-# Alternative fits built at the nominal tau21 cut, in the folders tau21_0p30_<variant>:
-# - reweight     : MC (b+c+light) reweighted to data in the pass+fail region
-# - sigrw        : b+bb MC reweighted to the signal shape in (mSV, tagger score), from the "_sigrw" histograms
-# - sigrw_datarw : as sigrw, with data additionally reweighted to the reweighted MC in the pass+fail region
-# The envelope of sigrw and sigrw_datarw defines the signal-proxy systematic (see make_SFs_plots.py).
-SIGNAL_PROXY_VARIANTS = ["sigrw", "sigrw_datarw"]
-
-
-def build_variant_histograms(variant, histograms, variable, sigrw_variable, tau21, samples, years, cat,
-                             mc_processes, tau21_var, tau21_syst_name):
-    """Build the 1D histograms (with the Madgraph and tau21 shape variations) of an alternative fit."""
-    parent_category = "-".join(cat.split("-")[:-1])
-    mc_sample_names = set(samples["light"] + samples["c"] + samples["b"])
-
-    if variant == "reweight":
-        h2d = histograms[variable]
-        histo_1d_raw = get_1d_histogram(h2d, tau21)
-        histo_1d, rew_weights = get_1d_histogram_reweighed(h2d, tau21, samples, years, parent_category, return_weights=True)
-        add_Madgraph_systematic_1d(histo_1d, cat, ratio_source=histo_1d_raw)
-    elif variant == "sigrw":
-        h2d = histograms[sigrw_variable]
-        histo_1d, rew_weights = get_1d_histogram(h2d, tau21), None
-        add_Madgraph_systematic_1d(histo_1d, cat)
-    elif variant == "sigrw_datarw":
-        h2d = histograms[sigrw_variable]
-        histo_1d = get_1d_histogram_data_reweighed(h2d, tau21, samples, years, parent_category)
-        rew_weights = None  # the weights act on data only: the MC variations are not affected
-        add_Madgraph_systematic_1d(histo_1d, cat)
-    else:
-        raise ValueError(f"Unknown variant '{variant}'")
-
-    if tau21_var:
-        if rew_weights is not None:
-            histo_down = get_1d_histogram_reweighed(h2d, TAU21_VAR_DOWN, samples, years, parent_category, fixed_weights=rew_weights)
-            histo_up = get_1d_histogram_reweighed(h2d, TAU21_VAR_UP, samples, years, parent_category, fixed_weights=rew_weights)
-        else:
-            histo_down = get_1d_histogram(h2d, TAU21_VAR_DOWN)
-            histo_up = get_1d_histogram(h2d, TAU21_VAR_UP)
-        add_tau21_variation_1d(
-            histo_1d,
-            histo_down=histo_down,
-            histo_up=histo_up,
-            cat=cat, mc_processes=mc_processes, years=years,
-            syst_name=tau21_syst_name,
-        )
-    sanitize_shape_variations(histo_1d, mc_sample_names)
-    return histo_1d
-
-
 def _merge_low_stat_bin_groups(arr_a, arr_b, min_yield):
     """Group contiguous bin indices [0, len(arr_a)) so that, within every
     group, both ``arr_a`` and ``arr_b`` sum to at least ``min_yield``.
@@ -1152,16 +1028,8 @@ def main():
     parser.add_argument("-f","--filter-category", default="", help="Substring that must be contained in category to produce datacard.")
     parser.add_argument("--no-tau21-var", dest="tau21_var", action="store_false", default=True,
                         help="Disable the tau21_var_pass/tau21_var_fail shape nuisances")
-    parser.add_argument("--sigsyst", dest="signal_syst", action="store_true", default=False,
-                        help="Enable the profiled signal_syst_pass nuisance (b template reshaped to the 1D signal shape). "
-                             "Disabled by default: it is replaced by the external signal-proxy systematic, "
-                             "defined by the alternative fits tau21_0p30_sigrw and tau21_0p30_sigrw_datarw.")
-    parser.add_argument("--no-sigsyst", dest="signal_syst", action="store_false",
-                        help="Kept for backward compatibility: signal_syst_pass is disabled by default.")
-    parser.add_argument("--signal-proxy-variable", default=None,
-                        help="Histogram filled with the signal-proxy reweighting of the b+bb MC jets, used for the "
-                             "alternative fits sigrw and sigrw_datarw (default: <variable>_sigrw). "
-                             "If it is not in the input file, these alternative fits are skipped.")
+    parser.add_argument("--no-sigsyst", dest="signal_syst", action="store_false", default=True,
+                        help="Disables additional systematic with signal shape variation to make up for proxy shape.")
     parser.add_argument("--rebin-max-relerr", type=float, default=None,
                         help="If set, merge consecutive bins of each channel until the total MC (nominal tau21 cut) "
                              "has a relative stat. uncertainty <= this value. Applied to all processes, data and tau21 points. "
@@ -1197,16 +1065,7 @@ def main():
     samples = categorize_samples(cutflow)
     print(f"\nFound samples: {samples}")
     if args.signal_syst:
-        assert samples["signal_samples"], "No signal (HH) samples found, run without --sigsyst"
-
-    # Alternative fits at the nominal tau21 cut
-    variants = ["reweight"]
-    sigrw_variable = args.signal_proxy_variable or f"{args.variable}_sigrw"
-    if sigrw_variable in histograms:
-        variants += SIGNAL_PROXY_VARIANTS
-    else:
-        print(f"[WARN] Histogram '{sigrw_variable}' not found in the input file: "
-              f"the signal-proxy alternative fits {SIGNAL_PROXY_VARIANTS} are skipped.")
+        assert samples["signal_samples"], "No signal (HH) samples found, run with --no-sigsyst"
     print(f"Available histograms: {list(histograms.keys())}\n")
 
     successful_categories = []
@@ -1258,8 +1117,8 @@ def main():
         
         # Dictionary to store all datacards for combination
         all_datacards = defaultdict(dict)
-        # Additional datacards of the alternative fits for tau21 < 0.30 (see SIGNAL_PROXY_VARIANTS)
-        all_datacards_variants = {variant: defaultdict(dict) for variant in variants}
+        # Additional datacards using MC reweighted to data for tau21 < 0.30
+        all_datacards_reweight = defaultdict(dict)
         
         # Create datacards for each combination
         for cat in categories:
@@ -1329,37 +1188,53 @@ def main():
                 # Store for combination between pass and fail regions
                 all_datacards[cat][tau21] = datacard
 
-                # For tau21 < 0.30, also create the datacards of the alternative fits,
-                # which define external systematics.
+                # For tau21 < 0.30, also create a datacard where MC
+                # templates are reweighted to data in the inclusive
+                # (pass+fail) region for the corresponding parent
+                # category, to define an external systematic.
                 if abs(tau21 - 0.3) < 1e-6:
-                    for variant in variants:
-                        print(f"\n\nCreating datacard: Year: {year}\tCategory: {cat}\ttau21 < {tau21} {variant}")
-                        histo_1d_variant = build_variant_histograms(
-                            variant, histograms, args.variable, sigrw_variable, tau21, samples, years_group, cat,
-                            mc_processes, args.tau21_var, tau21_syst_name,
+                    print(f"\n\nCreating datacard: Year: {year}\tCategory: {cat}\ttau21 < {tau21} reweighed")
+                    parent_category = "-".join(cat.split("-")[:-1])
+                    histo_1d_raw = get_1d_histogram(histograms[args.variable], tau21)
+                    histo_1d_rew, rew_weights = get_1d_histogram_reweighed(
+                        histograms[args.variable], tau21, samples, years_group, parent_category, return_weights=True,
+                    )
+                    # Add the variation QCD_Madgraph/QCD_MuEnriched to the Hist
+                    add_Madgraph_systematic_1d(histo_1d_rew, cat, ratio_source=histo_1d_raw)
+                    if args.tau21_var:
+                        if rew_weights is not None:
+                            histo_down_rew = get_1d_histogram_reweighed(histograms[args.variable], TAU21_VAR_DOWN, samples, years_group, parent_category, fixed_weights=rew_weights)
+                            histo_up_rew = get_1d_histogram_reweighed(histograms[args.variable], TAU21_VAR_UP, samples, years_group, parent_category, fixed_weights=rew_weights)
+                        else:
+                            histo_down_rew = get_1d_histogram(histograms[args.variable], TAU21_VAR_DOWN)
+                            histo_up_rew = get_1d_histogram(histograms[args.variable], TAU21_VAR_UP)
+
+                        add_tau21_variation_1d(
+                            histo_1d_rew,
+                            histo_down=histo_down_rew,
+                            histo_up=histo_up_rew,
+                            cat=cat, mc_processes=mc_processes, years=years_group,
+                            syst_name=tau21_syst_name,
                         )
-                        print("\n")
-                        all_datacards_variants[variant][cat][tau21] = DatacardMutag(
-                            histograms=histo_1d_variant,
-                            datasets_metadata=datasets_metadata,
-                            cutflow=cutflow,
-                            years=years_group,
-                            mc_processes=mc_processes,
-                            data_processes=data_processes,
-                            systematics=systematics_tau21_rew,
-                            category=cat,
-                            bins_edges=bins_edges,
-                            bin_suffix=year,
-                            verbose=args.verbose,
-                        )
+                    sanitize_shape_variations(histo_1d_rew, mc_sample_names)
+
+                    print("\n")
+                    datacard_rew = DatacardMutag(
+                        histograms=histo_1d_rew,
+                        datasets_metadata=datasets_metadata,
+                        cutflow=cutflow,
+                        years=years_group,
+                        mc_processes=mc_processes,
+                        data_processes=data_processes,
+                        systematics=systematics_tau21_rew,
+                        category=cat,
+                        bins_edges=bins_edges,
+                        bin_suffix=year,
+                        verbose=args.verbose,
+                    )
+                    all_datacards_reweight[cat][tau21] = datacard_rew
 
         passfail_ratio = get_passfail_ratio(all_datacards)
-        # The MC-to-data reweighting keeps the nominal pass/fail ratio (as before), while the signal-proxy
-        # reweighting changes the pass/fail ratio of the b MC, which has to be recomputed.
-        passfail_ratio_variants = {
-            variant: (get_passfail_ratio(all_datacards_variants[variant]) if variant in SIGNAL_PROXY_VARIANTS else passfail_ratio)
-            for variant in variants
-        }
 
         # Loop over categories again to dump datacards modified with pass/fail ratios
         parent_categories = set()
@@ -1389,26 +1264,28 @@ def main():
                     print(str(e))
                     failed_categories.append({"year": year, "category": cat, "error": str(e)})
 
-                # For tau21 < 0.30, also dump the datacards of the alternative fits
-                for variant in variants:
-                    if not (abs(tau21 - 0.3) < 1e-6 and cat in all_datacards_variants[variant] and tau21 in all_datacards_variants[variant][cat]):
-                        continue
-                    variant_category_dir = output_dir / year / parent_category / f"{tau21_str}_{variant}" / region
-                    variant_category_dir.mkdir(parents=True, exist_ok=True)
-                    datacard_variant = all_datacards_variants[variant][cat][tau21]
+                # For tau21 < 0.30, also dump the reweighted datacards
+                if abs(tau21 - 0.3) < 1e-6 and cat in all_datacards_reweight and tau21 in all_datacards_reweight[cat]:
+                    reweight_tau21_str = f"{tau21_str}_reweight"
+                    reweight_category_dir = output_dir / year / parent_category / reweight_tau21_str / region
+                    reweight_category_dir.mkdir(parents=True, exist_ok=True)
+                    datacard_rew = all_datacards_reweight[cat][tau21]
 
-                    kwargs_variant = {"directory": str(variant_category_dir)}
-                    if cat.endswith("-fail"):
+                    if cat.endswith("-pass"):
+                        kwargs_rew = {"directory": str(reweight_category_dir)}
+                    elif cat.endswith("-fail"):
                         parent_cat = '-'.join(cat.split("-")[:-1])
-                        kwargs_variant["passfail_ratio"] = passfail_ratio_variants[variant][parent_cat][tau21]
+                        kwargs_rew = {"directory": str(reweight_category_dir), "passfail_ratio": passfail_ratio[parent_cat][tau21]}
+                    else:
+                        kwargs_rew = {"directory": str(reweight_category_dir)}
 
                     try:
-                        datacard_variant.dump(**kwargs_variant)
-                        successful_categories.append({"year": year, "category": f"{cat}_{variant}", "folder": str(variant_category_dir)})
+                        datacard_rew.dump(**kwargs_rew)
+                        successful_categories.append({"year": year, "category": f"{cat}_reweight", "folder": str(reweight_category_dir)})
                     except Exception as e:
-                        print(f"Failed to create {variant} datacard for Year: {year}, Category: {cat}")
+                        print(f"Failed to create reweighted datacard for Year: {year}, Category: {cat}")
                         print(str(e))
-                        failed_categories.append({"year": year, "category": f"{cat}_{variant}", "error": str(e)})
+                        failed_categories.append({"year": year, "category": f"{cat}_reweight", "error": str(e)})
 
         # Create combined datacard for pass+fail regions, for each parent category
         for parent_cat in parent_categories:
@@ -1428,20 +1305,20 @@ def main():
 
                 print(f"Combined datacard saved in {directory}")
 
-                # For tau21 < 0.30, also create the combined datacards of the alternative fits
+                # For tau21 < 0.30, also create the combined reweighted datacard
                 if abs(tau21 - 0.3) < 1e-6:
-                    for variant in variants:
-                        directory_variant = output_dir / year / parent_cat / f"{tau21_str}_{variant}"
-                        print(f"\nCreating combined {variant} datacard for category: {parent_cat} with tau21 < {tau21} (pass + fail)")
-                        combine_datacards(
-                            datacards={f"{region}/datacard.txt": all_datacards_variants[variant][f"{parent_cat}-{region}"][tau21] for region in ["pass", "fail"]},
-                            directory=directory_variant,
-                        )
-                        filename_variant = directory_variant / "passfail_ratio.yaml"
-                        print(f"Saving pass/fail ratio to {filename_variant}")
-                        with open(filename_variant, "w") as f:
-                            yaml.dump({"passfail_ratio": passfail_ratio_variants[variant][parent_cat][tau21]}, f, indent=4)
-                        print(f"Combined {variant} datacard saved in {directory_variant}")
+                    reweight_tau21_str = f"{tau21_str}_reweight"
+                    directory_rew = output_dir / year / parent_cat / reweight_tau21_str
+                    print(f"\nCreating combined reweighted datacard for category: {parent_cat} with tau21 < {tau21} (pass + fail)")
+                    combine_datacards(
+                        datacards={f"{region}/datacard.txt": all_datacards_reweight[f"{parent_cat}-{region}"][tau21] for region in ["pass", "fail"]},
+                        directory=directory_rew,
+                    )
+                    filename_rew = directory_rew / "passfail_ratio.yaml"
+                    print(f"Saving pass/fail ratio to {filename_rew}")
+                    with open(filename_rew, "w") as f:
+                        yaml.dump({"passfail_ratio": passfail_ratio[parent_cat][tau21]}, f, indent=4)
+                    print(f"Combined reweighted datacard saved in {directory_rew}")
 
     # Print summary report
     print_report(successful_categories, failed_categories)

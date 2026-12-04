@@ -5,10 +5,8 @@ Input: the output of configs/signal_proxy/fit_templates_HHbbbb_2024_signal_proxy
 
 Three stages are compared side by side, with the nominal tau21 cut applied:
   1) nominal       : nominal MC and data (inputs of the nominal fit);
-  2) sigrw         : b+bb MC reweighted to the signal shape in (mSV, tagger score), nominal data
-                     (inputs of the alternative fit "sigrw");
-  3) sigrw_datarw  : as 2), with data reweighted in mSV to the reweighted MC in the pass+fail region
-                     (inputs of the alternative fit "sigrw_datarw").
+  2) sigrw         : b+bb MC reweighted to the signal shape in (mSV, tagger score), nominal data;
+  3) sigrw_datarw  : as 2), with data reweighted in mSV to the reweighted MC in the pass+fail region.
 
 Plots:
   - mSV (fit variable) in every pass and fail category and in their sum (pass+fail), 3 stages;
