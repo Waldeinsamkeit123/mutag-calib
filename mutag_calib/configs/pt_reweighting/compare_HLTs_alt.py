@@ -67,6 +67,9 @@ for coll in collections:
                                                            label=r"FatJet $\tau_{21}$", bins=[0, 0.20, 0.25, 0.30, 0.35, 
                                                            0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 1])]
     )
+    variables[f"{coll}_ptrel_leadmuon"] = HistConf([Axis(name=f"{coll}_ptrel_leadmuon", coll=coll, field="ptrel_leadmuon",
+                                                           label=r"Leading muon $p_{T}^{rel}$ [GeV]", bins=80, start=0, stop=40)]
+    )
     for pos, mode in zip([0, 1], ["OR", "OR"]):
         # variables.update(**fatjet_hists(coll=coll, pos=pos, collapse_2D_masks=True, collapse_2D_masks_mode="AND"))
         variables[f"{coll}_pt_jet{pos}"] = HistConf([Axis(name=f"{coll}_pt", coll=coll, field="pt", pos=pos, label=r"FatJet $p_{T}$ [GeV]", bins=list(range(250, 1010, 10)))], collapse_2D_masks=True, collapse_2D_masks_mode="AND",
@@ -80,6 +83,9 @@ for coll in collections:
         variables[f"{coll}_tau21_jet{pos}"] = HistConf([Axis(name=f"{coll}_tau21", coll=coll, field="tau21", pos=pos,
                                                                label=r"FatJet $\tau_{21}$", bins=[0, 0.20, 0.25, 0.30, 0.35,
                                                                0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 1])], collapse_2D_masks=True, collapse_2D_masks_mode="AND",
+        )
+        variables[f"{coll}_ptrel_leadmuon_jet{pos}"] = HistConf([Axis(name=f"{coll}_ptrel_leadmuon", coll=coll, field="ptrel_leadmuon", pos=pos,
+                                                               label=r"Leading muon $p_{T}^{rel}$ [GeV]", bins=80, start=0, stop=40)], collapse_2D_masks=True, collapse_2D_masks_mode="AND",
         )
 
     variables[f"{coll}_pt_eta"] = HistConf(

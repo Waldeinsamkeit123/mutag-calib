@@ -125,6 +125,9 @@ for coll in collections:
                                                            label=r"FatJet $\tau_{21}$", bins=[0, 0.20, 0.25, 0.30, 0.35,
                                                            0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 1])]
     )
+    variables[f"{coll}_ptrel_leadmuon"] = HistConf([Axis(name=f"{coll}_ptrel_leadmuon", coll=coll, field="ptrel_leadmuon",
+                                                           label=r"Leading muon $p_{T}^{rel}$ [GeV]", bins=80, start=0, stop=40)]
+    )
     variables[f"{coll}_logsumcorrSVmass"] = HistConf(
         [ Axis(coll="FatJetGood", field="logsumcorrSVmass", label=r"log($\sum({m^{corr}_{SV}})$)", bins=42, start=-2.4, stop=6) ]
     )
