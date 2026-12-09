@@ -38,7 +38,7 @@ readme = {file = ["README.md"], content-type = "text/markdown"}
 dependencies = {file = ["requirements.txt"]}
 
 [tool.setuptools.packages.find]
-include = ["mutag_calib*"]
+include = ["mutag_calib*", "ttHcc_calib*"]
 exclude = ["tests/*", "output/*"]
 
 [tool.setuptools]
@@ -50,6 +50,7 @@ markers = [
     "remote: opens remote files through xrootd (needs a valid grid proxy)"]
 
 [tool.setuptools.package-data]
+"ttHcc_calib" = ["README.md", "run_python.sh", "batch/*.sh", "configs/*.json", "datasets/*.json", "datasets/*.json.gz", "validation/*.json"]
 mutag_calib = ["mutag_calib/configs/*.txt",
               "mutag_calib/configs/*.yaml",
               "mutag_calib/configs/*.json",

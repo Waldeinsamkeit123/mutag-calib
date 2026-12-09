@@ -1,0 +1,431 @@
+{
+  "upstream_checkout": "53ba052dde0b3b3f36255988c4714c8bd8ae22e1",
+  "software": {
+    "pocket-coffea": "0.9.13",
+    "coffea": "0.7.29",
+    "awkward": "1.10.5",
+    "correctionlib": "2.7.0"
+  },
+  "outputs": {
+    "control": {
+      "file": "/eos/user/h/hanw/ttHcc/mutag_data/2024/Dtqq_2024/pocketcoffea/validation_20261202_v1/control.coffea",
+      "size_bytes": 286052,
+      "sha256": "15bd0c4a1c339c2f4eb8926c63148cc97aa725a3ece4b61eac7461ea0f7e9461"
+    },
+    "signal_ttHcc": {
+      "file": "/eos/user/h/hanw/ttHcc/mutag_data/2024/Dtqq_2024/pocketcoffea/validation_20261202_v1/signal_ttHcc.coffea",
+      "size_bytes": 192778,
+      "sha256": "7d3455c2fa598192bcfebdcdfd4ae50153d8098ced1b81907b658d8cf19b603f"
+    }
+  },
+  "datasets": {
+    "qcd300_2024": {
+      "source": "root://xrootd-cms.infn.it//store/mc/RunIII2024Summer24NanoAODv15/QCD_Bin-PT-300to470_Fil-MuEnriched_TuneCP5_13p6TeV_pythia8/NANOAODSIM/150X_mcRun3_2024_realistic_v2-v2/2550000/aae8945a-8c07-44ab-afd7-7a98b9760736.root",
+      "raw_cutflow": {
+        "input": {
+          "events": 4148,
+          "jets": 8836
+        },
+        "nPVgood_1": {
+          "events": 4148,
+          "jets": 8836
+        },
+        "event_flags": {
+          "events": 4139,
+          "jets": 8817
+        },
+        "golden_json_lumi": {
+          "events": 4139,
+          "jets": 8817
+        },
+        "nFatJet_min1_pt200": {
+          "events": 4129,
+          "jets": 8808
+        },
+        "nFatJet_min1_msd30": {
+          "events": 2637,
+          "jets": 5738
+        },
+        "nMuon_min1_pt3": {
+          "events": 2315,
+          "jets": 5031
+        },
+        "HLT_trigger": {
+          "events": 1609,
+          "jets": 3498
+        },
+        "genjet_inputs": {
+          "events": 1609,
+          "jets": 3497
+        },
+        "ak8_pt_eta": {
+          "events": 1472,
+          "jets": 2394
+        },
+        "softdrop_mass": {
+          "events": 1253,
+          "jets": 1497
+        },
+        "tight_lepton_veto": {
+          "events": 1253,
+          "jets": 1497
+        },
+        "first_two": {
+          "events": 1253,
+          "jets": 1496
+        },
+        "muon_tag": {
+          "events": 630,
+          "jets": 631
+        },
+        "x2p_window": {
+          "events": 511,
+          "jets": 512
+        },
+        "RF": {
+          "events": 481,
+          "jets": 481
+        },
+        "Rcc": {
+          "events": 12,
+          "jets": 12
+        },
+        "Rbb": {
+          "events": 19,
+          "jets": 19
+        },
+        "invalid": {
+          "events": 0,
+          "jets": 0
+        },
+        "tau21_subset": {
+          "events": 62,
+          "jets": 62
+        }
+      },
+      "sum_genweights": 4148.0,
+      "Runs_genEventSumw": 4148.0,
+      "pt_histograms": {
+        "QCD_MuEnriched__l": {
+          "sumw": 1859787.2490571516,
+          "sumw2": 42487642612.56006
+        },
+        "QCD_MuEnriched__c": {
+          "sumw": 358363.75985487556,
+          "sumw2": 5947781158.675056
+        },
+        "QCD_MuEnriched__b": {
+          "sumw": 496437.72430817765,
+          "sumw2": 11116008419.740297
+        },
+        "QCD_MuEnriched__cc": {
+          "sumw": 1660380.365753769,
+          "sumw2": 33447952670.812263
+        },
+        "QCD_MuEnriched__bb": {
+          "sumw": 1881601.9514477581,
+          "sumw2": 43062169487.09308
+        }
+      },
+      "nominal_probe_integrals": {
+        "RF": {
+          "sumw": 5822117.946015737,
+          "sumw2": 123458475668.98462
+        },
+        "Rbb": {
+          "sumw": 293915.52985343547,
+          "sumw2": 10159281323.604305
+        },
+        "Rcc": {
+          "sumw": 140537.5745525601,
+          "sumw2": 2443797356.291829
+        },
+        "inclusive": {
+          "sumw": 6256571.0504217325,
+          "sumw2": 136061554348.88075
+        },
+        "invalid": {
+          "sumw": 0.0,
+          "sumw2": 0.0
+        },
+        "tau030": {
+          "sumw": 666185.0579631812,
+          "sumw2": 15793903643.217518
+        }
+      },
+      "histograms_checked_binwise": 50
+    },
+    "dataC_2024": {
+      "source": "root://xrootd-cms.infn.it//store/data/Run2024C/BTagMu/NANOAOD/MINIv6NANOv15-v1/2540000/bd10ec9f-6861-4133-bc61-fd01c3570c14.root",
+      "raw_cutflow": {
+        "input": {
+          "events": 27500,
+          "jets": 33868
+        },
+        "nPVgood_1": {
+          "events": 27500,
+          "jets": 33868
+        },
+        "event_flags": {
+          "events": 27401,
+          "jets": 33714
+        },
+        "golden_json_lumi": {
+          "events": 27401,
+          "jets": 33714
+        },
+        "nFatJet_min1_pt200": {
+          "events": 15504,
+          "jets": 31339
+        },
+        "nFatJet_min1_msd30": {
+          "events": 9340,
+          "jets": 19473
+        },
+        "nMuon_min1_pt3": {
+          "events": 8735,
+          "jets": 18238
+        },
+        "HLT_trigger": {
+          "events": 6761,
+          "jets": 14375
+        },
+        "genjet_inputs": {
+          "events": 6761,
+          "jets": 14375
+        },
+        "ak8_pt_eta": {
+          "events": 5052,
+          "jets": 8512
+        },
+        "softdrop_mass": {
+          "events": 4298,
+          "jets": 5283
+        },
+        "tight_lepton_veto": {
+          "events": 4296,
+          "jets": 5281
+        },
+        "first_two": {
+          "events": 4296,
+          "jets": 5273
+        },
+        "muon_tag": {
+          "events": 1090,
+          "jets": 1096
+        },
+        "x2p_window": {
+          "events": 893,
+          "jets": 898
+        },
+        "RF": {
+          "events": 846,
+          "jets": 850
+        },
+        "Rcc": {
+          "events": 24,
+          "jets": 24
+        },
+        "Rbb": {
+          "events": 24,
+          "jets": 24
+        },
+        "invalid": {
+          "events": 0,
+          "jets": 0
+        },
+        "tau21_subset": {
+          "events": 84,
+          "jets": 84
+        }
+      },
+      "sum_genweights": null,
+      "Runs_genEventSumw": null,
+      "pt_histograms": {
+        "DATA_BTagMu": {
+          "sumw": 898.0,
+          "sumw2": 898.0
+        }
+      },
+      "nominal_probe_integrals": {
+        "RF": {
+          "sumw": 850.0,
+          "sumw2": 850.0
+        },
+        "Rbb": {
+          "sumw": 24.0,
+          "sumw2": 24.0
+        },
+        "Rcc": {
+          "sumw": 24.0,
+          "sumw2": 24.0
+        },
+        "inclusive": {
+          "sumw": 898.0,
+          "sumw2": 898.0
+        },
+        "invalid": {
+          "sumw": 0.0,
+          "sumw2": 0.0
+        },
+        "tau030": {
+          "sumw": 84.0,
+          "sumw2": 84.0
+        }
+      },
+      "histograms_checked_binwise": 10
+    },
+    "tthcc_2024": {
+      "source": "/eos/cms/store/group/phys_higgs/ttHcc/NanoAOD/NanoTuples/2024/mc/ttH-Hto2C_M-125_TTToHadronic_TuneCP5_13p6TeV-powheg-pythia8/NanoTuples-uParTv3-parTlepID-NanoAODv15_phys/260730_202232/0001/nano_1217.root",
+      "raw_cutflow": {
+        "input": {
+          "events": 4000,
+          "jets": 4053
+        },
+        "nPVgood_1": {
+          "events": 4000,
+          "jets": 4053
+        },
+        "event_flags": {
+          "events": 3997,
+          "jets": 4051
+        },
+        "golden_json_lumi": {
+          "events": 3997,
+          "jets": 4051
+        },
+        "nFatJet_min1_pt200": {
+          "events": 1796,
+          "jets": 3447
+        },
+        "nFatJet_min1_msd30": {
+          "events": 1616,
+          "jets": 3212
+        },
+        "nMuon_min1_pt3": {
+          "events": 978,
+          "jets": 1958
+        },
+        "genjet_inputs": {
+          "events": 978,
+          "jets": 1950
+        },
+        "ak8_pt_eta": {
+          "events": 503,
+          "jets": 780
+        },
+        "softdrop_mass": {
+          "events": 467,
+          "jets": 668
+        },
+        "tight_lepton_veto": {
+          "events": 467,
+          "jets": 668
+        },
+        "first_two": {
+          "events": 467,
+          "jets": 657
+        },
+        "muon_tag": {
+          "events": 117,
+          "jets": 123
+        },
+        "x2p_window": {
+          "events": 106,
+          "jets": 111
+        },
+        "RF": {
+          "events": 95,
+          "jets": 99
+        },
+        "Rcc": {
+          "events": 10,
+          "jets": 10
+        },
+        "Rbb": {
+          "events": 2,
+          "jets": 2
+        },
+        "invalid": {
+          "events": 0,
+          "jets": 0
+        },
+        "tau21_subset": {
+          "events": 30,
+          "jets": 31
+        }
+      },
+      "sum_genweights": 1051.333984375,
+      "Runs_genEventSumw": 1051.3337760000002,
+      "pt_histograms": {
+        "ttHcc__l": {
+          "sumw": 0.0005096839153599849,
+          "sumw2": 1.2988884678834212e-07
+        },
+        "ttHcc__c": {
+          "sumw": 0.00305810349215991,
+          "sumw2": 7.793330807300525e-07
+        },
+        "ttHcc__b": {
+          "sumw": 0.016055043333839523,
+          "sumw2": 4.481165214197803e-06
+        },
+        "ttHcc__cc": {
+          "sumw": 0.004841997195919856,
+          "sumw2": 1.23394404448925e-06
+        },
+        "ttHcc__bb": {
+          "sumw": 0.002293577619119932,
+          "sumw2": 5.844998105475395e-07
+        }
+      },
+      "nominal_probe_integrals": {
+        "RF": {
+          "sumw": 0.023700302064239294,
+          "sumw2": 6.429497916022936e-06
+        },
+        "Rbb": {
+          "sumw": 0.0005096839153599849,
+          "sumw2": 1.2988884678834212e-07
+        },
+        "Rcc": {
+          "sumw": 0.0025484195767999248,
+          "sumw2": 6.494442339417105e-07
+        },
+        "inclusive": {
+          "sumw": 0.02675840555639921,
+          "sumw2": 7.2088309967529866e-06
+        },
+        "invalid": {
+          "sumw": 0.0,
+          "sumw2": 0.0
+        },
+        "tau030": {
+          "sumw": 0.007900100688079767,
+          "sumw2": 2.0132771252193025e-06
+        }
+      },
+      "histograms_checked_binwise": 50
+    }
+  },
+  "ak8_validation": {
+    "data": {
+      "events": 2048,
+      "jets": 2478,
+      "matched_or_data": 2478,
+      "stochastic": 0,
+      "reordered_events": 62,
+      "changed_softdrop": 2409,
+      "max_matched_pt_difference_GeV": 1.1368683772161603e-13
+    },
+    "mc": {
+      "events": 2048,
+      "jets": 4371,
+      "matched_or_data": 4270,
+      "stochastic": 101,
+      "reordered_events": 56,
+      "changed_softdrop": 4192,
+      "max_matched_pt_difference_GeV": 0.0
+    }
+  }
+}

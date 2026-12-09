@@ -1,0 +1,38 @@
+{
+  "tbarbto2q_s_channel": {
+    "das": "/TbarBto2Q-s-channel_TuneCP5_13p6TeV_powheg-pythia8/RunIII2024Summer24NanoAODv15-150X_mcRun3_2024_realistic_v2-v2/NANOAODSIM",
+    "files": 94,
+    "reason": "No matching Pepper value. Store McM/recipe for review; unconfirmed values are not physical normalization.",
+    "candidate_xsec_pb": null
+  },
+  "tbbarto2q_s_channel": {
+    "das": "/TBbarto2Q-s-channel_TuneCP5_13p6TeV_powheg-pythia8/RunIII2024Summer24NanoAODv15-150X_mcRun3_2024_realistic_v2-v2/NANOAODSIM",
+    "files": 96,
+    "reason": "No matching Pepper value. Store McM/recipe for review; unconfirmed values are not physical normalization.",
+    "candidate_xsec_pb": null
+  },
+  "wtoenu_2jets": {
+    "das": "/WtoENu-2Jets_TuneCP5_13p6TeV_amcatnloFXFX-pythia8/RunIII2024Summer24NanoAODv15-150X_mcRun3_2024_realistic_v2-v3/NANOAODSIM",
+    "files": 3017,
+    "reason": "Pepper marks the per-lepton LHE filter inclusion unverified. Physical use requires confirming that each flavour contains its own filter; do not add the three inclusive-like numbers as validated rates.",
+    "candidate_xsec_pb": 68430.0
+  },
+  "wtomunu_2jets": {
+    "das": "/WtoMuNu-2Jets_TuneCP5_13p6TeV_amcatnloFXFX-pythia8/RunIII2024Summer24NanoAODv15-150X_mcRun3_2024_realistic_v2-v3/NANOAODSIM",
+    "files": 2962,
+    "reason": "Pepper marks the per-lepton LHE filter inclusion unverified. Physical use requires confirming that each flavour contains its own filter; do not add the three inclusive-like numbers as validated rates.",
+    "candidate_xsec_pb": 68100.0
+  },
+  "wtotaunu_2jets": {
+    "das": "/WtoTauNu-2Jets_TuneCP5_13p6TeV_amcatnloFXFX-pythia8/RunIII2024Summer24NanoAODv15-150X_mcRun3_2024_realistic_v2-v3/NANOAODSIM",
+    "files": 2747,
+    "reason": "Pepper marks the per-lepton LHE filter inclusion unverified. Physical use requires confirming that each flavour contains its own filter; do not add the three inclusive-like numbers as validated rates.",
+    "candidate_xsec_pb": 68080.0
+  },
+  "zto2nu_2jets": {
+    "das": "/Zto2Nu-2Jets_TuneCP5_13p6TeV_amcatnloFXFX-pythia8/RunIII2024Summer24NanoAODv15-150X_mcRun3_2024_realistic_v2-v3/NANOAODSIM",
+    "files": 2496,
+    "reason": "No matching Pepper value. Store McM/recipe for review; unconfirmed values are not physical normalization.",
+    "candidate_xsec_pb": null
+  }
+}

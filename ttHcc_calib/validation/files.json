@@ -1,0 +1,14 @@
+{
+  "dataC_2024": {
+    "url": "root://xrootd-cms.infn.it//store/data/Run2024C/BTagMu/NANOAOD/MINIv6NANOv15-v1/2540000/bd10ec9f-6861-4133-bc61-fd01c3570c14.root",
+    "events": 27500,
+    "size_bytes": 67776188,
+    "adler32": "a48483e0"
+  },
+  "qcd300_2024": {
+    "url": "root://xrootd-cms.infn.it//store/mc/RunIII2024Summer24NanoAODv15/QCD_Bin-PT-300to470_Fil-MuEnriched_TuneCP5_13p6TeV_pythia8/NANOAODSIM/150X_mcRun3_2024_realistic_v2-v2/2550000/aae8945a-8c07-44ab-afd7-7a98b9760736.root",
+    "events": 4148,
+    "size_bytes": 19338809,
+    "adler32": "d96e8add"
+  }
+}

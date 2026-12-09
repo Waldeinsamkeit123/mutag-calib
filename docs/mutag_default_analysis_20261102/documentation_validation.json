@@ -1,0 +1,16 @@
+{
+  "date": "2026-11-02",
+  "passed": true,
+  "report_lines": 1330,
+  "report_bytes": 68320,
+  "chinese_characters": 10284,
+  "local_links_checked": 36,
+  "bash_blocks_syntax_checked": 16,
+  "python_blocks_syntax_checked": 2,
+  "tracked_source_files_unchanged": 297,
+  "array_assertions_passed": 7,
+  "all_sample_entries": 179,
+  "real_data_production_executed": false,
+  "combine_fits_executed": false,
+  "report_sha256": "52faae87297751a7d1dc2fd930bd76dd1e61973c2dc55de162af1f88aa351d6c"
+}

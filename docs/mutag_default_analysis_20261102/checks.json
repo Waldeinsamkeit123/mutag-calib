@@ -1,0 +1,69 @@
+{
+  "scope": "seven assertions on artificial in-memory arrays; no NanoAOD production or fit",
+  "assertions": 7,
+  "passed": true,
+  "versions": {
+    "pocket-coffea": "0.9.13",
+    "coffea": "0.7.29",
+    "awkward": "1.10.5",
+    "hist": "2.9.0",
+    "numpy": "1.26.4"
+  },
+  "score_inputs": [
+    "-1",
+    "0",
+    ".4",
+    ".400001",
+    "1",
+    "1.1",
+    "NaN"
+  ],
+  "pass": [
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    false
+  ],
+  "fail": [
+    false,
+    true,
+    true,
+    false,
+    false,
+    false,
+    false
+  ],
+  "pt_boundaries": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+  ],
+  "mass_boundaries": [
+    false,
+    true,
+    false,
+    false,
+    false,
+    false
+  ],
+  "tau21_under_030_count": 3.0,
+  "prescale_weights": [
+    1.0,
+    1.0,
+    0.8333333333333334,
+    0.2
+  ],
+  "trigger_weight_mc_only": true,
+  "autoMCStats": {
+    "threshold": 0,
+    "include_signal": 0,
+    "hist_mode": 1
+  },
+  "initial_container_attempt": "Bare apptainer invocation without session bindings failed EOS permission; existing run_python.sh with authentication bindings succeeded."
+}

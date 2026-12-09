@@ -1,0 +1,33 @@
+{
+  "jets_calibration": {
+    "collection": {"2024": {"AK8PFPuppi": "FatJet"}},
+    "jet_types": {
+      "AK8PFPuppi": {
+        "2024": {
+          "json_path": "/cvmfs/cms-griddata.cern.ch/cat/metadata/JME/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/2026-07-16/fatJet_jerc.json.gz",
+          "jec_data": "Summer24Prompt24_V5_DATA",
+          "jec_mc": "Summer24Prompt24_V5_MC",
+          "jer": "Summer24Prompt24_JRV2_MC",
+          "level": "L1L2L3Res"
+        }
+      },
+      "AK4PFPuppi": {
+        "2024": {
+          "json_path": "/cvmfs/cms-griddata.cern.ch/cat/metadata/JME/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/2026-06-05/jet_jerc.json.gz",
+          "jec_data": "Summer24Prompt24_V3_DATA",
+          "jec_mc": "Summer24Prompt24_V3_MC",
+          "level": "L1L2L3Res"
+        }
+      }
+    },
+    "variations": {"AK4PFPuppi": {"2024": []}},
+    "apply_jec_msoftdrop_Data": {"2024": {"AK8PFPuppi": true}},
+    "apply_jec_msoftdrop_MC": {"2024": {"AK8PFPuppi": true}}
+  },
+  "jet_scale_factors": {
+    "jet_id": {
+      "2024": "/cvmfs/cms-griddata.cern.ch/cat/metadata/JME/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/2026-07-16/jetid.json.gz"
+    }
+  },
+  "ttHcc_ak8": {"jer_match_dr": 0.4, "jer_match_nsigma": 3}
+}
