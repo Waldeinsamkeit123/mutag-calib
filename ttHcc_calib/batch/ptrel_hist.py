@@ -10,8 +10,11 @@ import numpy as np
 import pyarrow.parquet as pq
 from coffea.util import load, save
 
+from pocket_coffea.lib.hist_manager import get_hist_axis_from_config
+
 from mutag_calib.configs.fatjet_base.custom.functions import flavor_mask
 from ttHcc_calib.batch.ptrel import FIELD, KEYS
+from ttHcc_calib.configs.reweighting import cfg
 from ttHcc_calib.processors.probe_table import TRUTH
 
 NAME = "FatJetGood_" + FIELD
@@ -24,7 +27,7 @@ def build(original, partitions, output):
         axes = [hist.axis.StrCategory(["inclusive"], name="cat")]
         if "variation" in next(iter(datasets.values())).axes.name:
             axes.append(hist.axis.StrCategory(["nominal"], name="variation"))
-        axes.append(hist.axis.Regular(80, 0, 40, name=NAME, label=r"Leading muon $p_{T}^{rel}$ [GeV]"))
+        axes.append(get_hist_axis_from_config(cfg.variables[NAME].axes[0]))
         by_sample[sample] = {ds: hist.Hist(*axes, storage=hist.storage.Weight()) for ds in datasets}
 
     for ds, probe_file, extra_file in partitions:

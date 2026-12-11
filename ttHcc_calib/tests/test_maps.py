@@ -1,5 +1,6 @@
 import unittest
 
+import numpy as np
 from hist import Hist
 
 from ttHcc_calib.make_maps import check_annual_input, inclusive_groups
@@ -12,6 +13,20 @@ def counts(value):
 
 
 class InclusiveMapsTest(unittest.TestCase):
+    def test_pool_keeps_position_tau_and_requires_supported_neighbors(self):
+        from ttHcc_calib.validation_maps import adjacent_groups
+
+        shape = (2, 2, 4, 2)
+        sub = np.zeros(shape)
+        sub[0, 1, 0, 0] = -1
+        sub[1, 1, 0, 0] = 100
+        sub[0, 1, 0, 1] = 100
+        var = np.ones(shape)
+        qcd = np.full(shape, 5.)
+        self.assertEqual(adjacent_groups(sub < 0, sub, var, qcd, var), [])
+        sub[0, 1, 1, 0] = 10
+        self.assertEqual(adjacent_groups(sub < 0, sub, var, qcd, var), [((0, 1, 0, 0), (0, 1, 1, 0))])
+
     def test_dataset_normalization_and_ttbar_subtraction(self):
         data, qcd, top = "data_2024", "qcd_2024", "top_2024"
         samples = {data: "DATA_BTagMu", qcd: "QCD_MuEnriched", top: "TTbar"}

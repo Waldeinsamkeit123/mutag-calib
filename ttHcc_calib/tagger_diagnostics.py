@@ -1,5 +1,4 @@
 """Read the frozen control probes and plot the V6 split and Run-2 Xbb discriminator."""
-import argparse
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
@@ -14,24 +13,16 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pyarrow.parquet as pq
 
-from ttHcc_calib.plot_qcd_reweighting import FIELDS, load_maps, MAPS
-from ttHcc_calib.processors.reweighting import d0_score
+from ttHcc_calib.plot import draw_flavor_stack
 
-TOPW = ("TopbWq", "TopbWqq", "TopbWtauhv", "TopbWev", "TopbWmv")
-PROBS = ("Xbb", "QCD", *TOPW, "Xqq", "Xcs")
+from ttHcc_calib.qcd_reweighting import FIELDS, load_maps, MAPS, probe_weights
+from ttHcc_calib.configs.reweighting import PT_PLOT_EDGES
+from ttHcc_calib.processors.reweighting import XBB_QCDTOPW_COMPONENTS as PROBS, d0_score, glopart_xbb_vs_qcdtopw as xbb_score
+
 PASS, FAIL = "BBvsCC_Dtqq_pass_tau030", "BBvsCC_Dtqq_fail_tau030"
 XBB = "GloParT3_Xbb_vs_QCDTopW"
 NAMES = (PASS, FAIL, XBB, XBB + "_tau030")
 REFERENCE_WPS = (0.369, 0.90, 0.99)
-
-
-def xbb_score(col):
-    # Same float32 addition order as globalParT3_XbbVsQCDTopW in upstream fatjet_base.
-    xbb = col["globalParT3_Xbb"]
-    denom = xbb.copy()
-    for component in PROBS[1:]:
-        denom += col["globalParT3_" + component]
-    return np.divide(xbb, denom, out=np.full_like(xbb, -999.), where=denom > 0)
 
 
 def book(split_axes=None):
@@ -82,11 +73,7 @@ def fill(path, sample, norm, wp, maps, accumulators, split_fields=()):
             group = np.select((had < 4, had == 5, had == 4), (1, 2, 3), default=-1)
             if (group < 0).any():
                 raise ValueError(f"{path}: unclassified MC flavour")
-        base = col["weight_before_sumgen"] / norm
-        weights = {"Before": base}
-        for key, corr in maps.items():
-            coords = [col[i.name.removeprefix("FatJetGood_")] for i in corr.inputs[3:]]
-            weights[key] = base * corr.evaluate("inclusive", "nominal", "nominal", *coords)
+        weights = probe_weights(col, norm, maps)
         for name, score, mask in ((PASS, bb, tau & high & has_bb), (FAIL, bb, tau & low & has_bb),
                                   (XBB, xbb, has_xbb), (XBB + "_tau030", xbb, tau & has_xbb)):
             # The physical endpoint 1 belongs in the last visible bin.
@@ -113,10 +100,7 @@ def fill(path, sample, norm, wp, maps, accumulators, split_fields=()):
 
 def draw(name, h, scheme, wp, path):
     data, light, bottom, charm = (h[i, :] for i in range(4))
-    mc = light + bottom + charm
-    edges, centers = data.axes[0].edges, data.axes[0].centers
-    d, m = data.values(), mc.values()
-    ed, em = np.sqrt(data.variances()), np.sqrt(mc.variances())
+    edges, d = data.axes[0].edges, data.values()
     field, _, region = name.partition("_Dtqq_")
     bb_wp = wp["bb_vs_cc_wp"]
     dt_wp = wp["dtqq_wp"]
@@ -130,24 +114,12 @@ def draw(name, h, scheme, wp, path):
         xlabel = r"GloParT3 $X_{bb}$ vs QCD + top + $X_{qq}+X_{cs}$"
     fig, (ax, ratio) = plt.subplots(2, 1, figsize=(8.3, 7), sharex=True, layout="constrained",
                                     gridspec_kw={"height_ratios": [3.3, 1]})
-    baseline = np.zeros_like(m)
-    for curve, label, color in ((light, "Light", "#b92f15"), (bottom, "b + bb", "#3889c5"),
-                                (charm, "c + cc", "#efa126")):
-        top = baseline + curve.values()
-        ax.stairs(top, edges, baseline=baseline, fill=True, color=color, label=label)
-        baseline = top
-
-    def band(axis, y, err):
-        axis.fill_between(edges, np.r_[y - err,(y - err)[-1]], np.r_[y + err,(y + err)[-1]],
-                          step="post", facecolor="none", edgecolor="0.45", hatch="////", linewidth=0,
-                          label="MC stat.")
-
-    band(ax, m, em)
-    ax.errorbar(centers[d > 0], d[d > 0], yerr=ed[d > 0], color="black", fmt=".", ms=3, lw=.7, label="BTagMu data")
-    good = m > 0
-    rr = np.divide(d, m, out=np.full_like(m, np.nan), where=good)
-    band(ratio, np.ones_like(m), np.divide(em, m, out=np.full_like(m, np.nan), where=good))
-    ratio.errorbar(centers[good], rr[good], yerr=ed[good] / m[good], color="black", fmt=".", ms=3, lw=.7)
+    components = [
+        (label, color, (histo.values(), histo.variances()))
+        for label, color, histo in (("Light", "#b92f15", light), ("b + bb", "#3889c5", bottom),
+                                    ("c + cc", "#efa126", charm))
+    ]
+    m = draw_flavor_stack(ax, ratio, edges, components, (d, data.variances()), data_label="BTagMu data", markersize=3)
     ratio.axhline(1, color="0.35", lw=.8)
     marks = [(bb_wp, f"cc | bb  {bb_wp:.2f}")] if name == PASS else []
     if not region:
@@ -159,10 +131,13 @@ def draw(name, h, scheme, wp, path):
                 transform=ax.get_xaxis_transform(), fontsize=9,
                 bbox=dict(facecolor="white", edgecolor="none", alpha=.88, pad=1))
     ax.set_yscale("log")
-    positive = np.r_[d[d > 0], m[good]]
+    positive = np.r_[d[d > 0], m[m > 0]]
     ax.set_ylim(max(0.1, positive.min() * .45), positive.max() * 7)
     ax.set(ylabel="Probes / bin", title=title)
-    ax.legend(loc="upper center", ncol=3, fontsize=9, frameon=False)
+    handles, labels = ax.get_legend_handles_labels()
+    order = [label for label, _, _ in components] + ["MC stat.", "BTagMu data"]
+    ax.legend([handles[labels.index(label)] for label in order], order,
+              loc="upper center", ncol=3, fontsize=9, frameon=False)
     ax.text(0, 1.065, "CMS Work in progress", transform=ax.transAxes, weight="bold")
     ax.text(1, 1.065, "2024 · 13.6 TeV · " + scheme, transform=ax.transAxes, ha="right")
     xmax = wp["tau21_wp"] if field == "tau21" else edges[-1]
@@ -180,6 +155,7 @@ def run(manifest_path, folder):
     maps = load_maps(folder)
     split_axes = {field: next(iter(output["variables"]["FatJetGood_" + field]["DATA_BTagMu"].values())).axes[-1]
                   for field in FIELDS if field != "BBvsCC"}
+    split_axes["pt"] = hist.axis.Variable(PT_PLOT_EDGES, name="FatJetGood_pt", label=r"FatJet $p_T$ [GeV]")
     qcd = {k: book(split_axes) for k in ("Before", *maps)}
     fixed = {"Before": book(split_axes)}
     checks = defaultdict(Counter)
@@ -212,11 +188,3 @@ def run(manifest_path, folder):
                "tau21_wp": wp["tau21_wp"], "reference_wps": REFERENCE_WPS, "counts_by_dataset": checks}
     (dest / "counts.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(dest, flush=True)
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("manifest", type=Path)
-    parser.add_argument("map_dir", type=Path)
-    args = parser.parse_args()
-    run(args.manifest, args.map_dir)

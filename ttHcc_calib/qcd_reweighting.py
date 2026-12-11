@@ -1,5 +1,4 @@
 """Plot inclusive QCD closure and process/flavour stacks for each alternative map."""
-import argparse
 import csv
 import json
 from pathlib import Path
@@ -17,10 +16,11 @@ from correctionlib import CorrectionSet
 
 from mutag_calib.configs.fatjet_base.custom.functions import flavor_mask
 
+from ttHcc_calib.configs.reweighting import PT_PLOT_EDGES
 from ttHcc_calib.make_maps import CATALOG, check_annual_input, inclusive_groups
 from ttHcc_calib.processors.reweighting import d0_score
 from ttHcc_calib.processors.probe_table import TRUTH
-from ttHcc_calib.stack_plots import FLAVORS, plot_stacks
+from ttHcc_calib.plot import FLAVORS, plot_stacks
 
 FIELDS = ("pt", "eta", "tau21", "mreg_X2p", "msoftdrop", "msoftdrop_raw", "phi", "mass",
           "D0", "Dtqq", "BBvsCC", "globalParT3_Xbb", "globalParT3_Xcc",
@@ -49,27 +49,121 @@ def references(output, catalog):
     return refs
 
 
+def truth_flavors(col):
+    truth = ak.Array({"FatJetGood": {k: col[k] for k in TRUTH}})
+    flavor = np.full(len(truth), -1, dtype=np.int64)
+    for i, name in enumerate(FLAVORS):
+        flavor[ak.to_numpy(flavor_mask(truth, {"flavor": name}))] = i
+    if (flavor < 0).any():
+        raise ValueError("Unclassified MC probe")
+    return flavor
+
+
+def inclusive_plot_pt(output, manifest):
+    """Restore the 10 GeV inclusive pT distribution for productions with coarse map bins."""
+    name = "FatJetGood_pt"
+    source = output["variables"][name]
+    if np.array_equal(next(iter(source["DATA_BTagMu"].values())).axes[-1].edges, PT_PLOT_EDGES):
+        return source
+    axis = hist.axis.Variable(PT_PLOT_EDGES, name=name, label=r"FatJet $p_T$ [GeV]")
+    category = hist.axis.StrCategory(["inclusive"], name="cat")
+    rebuilt = {sample: {ds: hist.Hist(category, *old.axes[1:-1], axis, storage=hist.storage.Weight())
+                        for ds, old in datasets.items()} for sample, datasets in source.items()}
+    for job, entry in manifest["jobs"].items():
+        ds = entry["dataset"]
+        sample = output["datasets_metadata"]["by_dataset"][ds]["sample"]
+        data = sample == "DATA_BTagMu"
+        columns = ["pt", "weight_before_sumgen"] + ([] if data else list(TRUTH))
+        path = Path(manifest["output"]) / "probes" / (job + ".parquet")
+        for batch in pq.ParquetFile(path).iter_batches(columns=columns, batch_size=131072):
+            if not len(batch):
+                continue
+            col = {k: batch.column(k).to_numpy() for k in columns}
+            w = col["weight_before_sumgen"]
+            if data:
+                rebuilt[sample][ds].fill("inclusive", col["pt"], weight=w)
+            else:
+                w = w / output["sum_genweights"][ds]
+                flavor = truth_flavors(col)
+                for i, f in enumerate(FLAVORS):
+                    mask = flavor == i
+                    rebuilt[f"{sample}__{f}"][ds].fill("inclusive", "nominal", col["pt"][mask], weight=w[mask])
+        if int(job[1:]) % 25 == 0:
+            print("Refilling inclusive pT:", job, flush=True)
+    for sample, datasets in rebuilt.items():
+        for ds, h in datasets.items():
+            old = source[sample][ds][{"cat": "inclusive"}].sum(flow=True)
+            new = h.sum(flow=True)
+            np.testing.assert_allclose([new.value, new.variance], [old.value, old.variance],
+                                       rtol=1e-7, atol=1e-8, err_msg=f"pT: {sample}/{ds}")
+    return rebuilt
+
+
+def save_coffea(output, path):
+    with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        tmp = Path(stream.name)
+    try:
+        save(output, str(tmp))
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def parent_pt_input(manifest_path, manifest, original=None):
+    base = Path(manifest["output"])
+    merged = base / "output_all.coffea"
+    cache = base / "output_pt_before.coffea"
+    if cache.is_file() and cache.stat().st_mtime_ns >= max(merged.stat().st_mtime_ns, manifest_path.stat().st_mtime_ns):
+        return load(str(cache))
+    if original is None:
+        original = load(str(merged))
+    before = {"variables": {"FatJetGood_pt": inclusive_plot_pt(original, manifest)},
+              "datasets_metadata": original["datasets_metadata"]}
+    save_coffea(before, cache)
+    return before
+
+
+def plot_parent(manifest_path, *, pt_only=False):
+    manifest = json.loads(manifest_path.read_text())
+    base = Path(manifest["output"])
+    original = None if pt_only else load(str(base / "output_all.coffea"))
+    before = parent_pt_input(manifest_path, manifest, original)
+    variables = {} if pt_only else {"FatJetGood_" + field: original["variables"]["FatJetGood_" + field]
+                                    for field in FIELDS if field != "pt"}
+    variables.update(before["variables"])
+    plot_stacks(variables, before["datasets_metadata"], base / "plots")
+
+
+def probe_factors(col, maps):
+    factors = {}
+    for label, corr in maps.items():
+        coords = [col[i.name.removeprefix("FatJetGood_")] for i in corr.inputs[3:]]
+        factors[label] = corr.evaluate("inclusive", "nominal", "nominal", *coords)
+    return factors
+
+
+def probe_weights(col, norm, maps):
+    base = col["weight_before_sumgen"] / norm
+    return {"Before": base, **{k: base * f for k, f in probe_factors(col, maps).items()}}
+
+
 def fill_qcd(path, norm, maps, qcd):
     rows = 0
-    columns = ["weight_before_sumgen", "pos", *TRUTH, *(k for k in FIELDS if k != "D0")]
+    columns = ["weight_before_sumgen", *TRUTH, *(k for k in qcd if k != "D0")]
+    if "D0" in qcd:
+        columns.extend(("globalParT3_Xbb", "globalParT3_Xcc", "globalParT3_QCD"))
+    columns.extend(i.name.removeprefix("FatJetGood_") for corr in maps.values() for i in corr.inputs[3:])
+    columns = list(dict.fromkeys(columns))
     for batch in pq.ParquetFile(path).iter_batches(columns=columns, batch_size=131072):
         col = {k: batch.column(k).to_numpy() for k in columns}
-        # The old table rounded D0 to float32; reproduce the original bin edges from the saved scores.
-        scores = ak.Array({k: v for k, v in col.items() if k.startswith("globalParT3_")})
-        col["D0"] = ak.to_numpy(d0_score(scores))
-        weights = {"Before": col["weight_before_sumgen"] / norm}
-        for label, corr in maps.items():
-            coordinates = [col[i.name.removeprefix("FatJetGood_")] for i in corr.inputs[3:]]
-            factor = corr.evaluate("inclusive", "nominal", "nominal", *coordinates)
-            weights[label] = weights["Before"] * factor
-        truth = ak.Array({"FatJetGood": {k: col[k] for k in TRUTH}})
-        flavor = np.full(len(batch), -1, dtype=np.int64)
-        for i, name in enumerate(FLAVORS):
-            flavor[ak.to_numpy(flavor_mask(truth, {"flavor": name}))] = i
-        if (flavor < 0).any():
-            raise ValueError(f"{path}: unclassified QCD probe")
+        if "D0" in qcd:
+            # The old table rounded D0 to float32; reproduce the original bin edges from the saved scores.
+            scores = ak.Array({k: v for k, v in col.items() if k.startswith("globalParT3_")})
+            col["D0"] = ak.to_numpy(d0_score(scores))
+        weights = probe_weights(col, norm, maps)
+        flavor = truth_flavors(col)
         squared = {label: w * w for label, w in weights.items()}
-        for field in FIELDS:
+        for field in qcd:
             # Bin each probe once for all maps, including the same two flow bins as the source.
             axis = qcd[field]["Before"].axes[1]
             stride = axis.extent
@@ -105,7 +199,7 @@ def draw(field, data, total, folder):
 def inclusive_variables(output, qcd_by_dataset, label):
     variables = {}
     inclusive = {"cat": slice(hist.loc("inclusive"), hist.loc("inclusive") + 1)}
-    for field in FIELDS:
+    for field in next(iter(qcd_by_dataset.values())):
         name = "FatJetGood_" + field
         variables[name] = {}
         for sample, datasets in output["variables"][name].items():
@@ -130,6 +224,8 @@ def run(manifest_path, map_dir):
     catalog = json.loads(CATALOG.read_text())
     check_annual_input(output, catalog)
     maps = load_maps(map_dir)
+    before = parent_pt_input(manifest_path, manifest, output)
+    output["variables"]["FatJetGood_pt"] = before["variables"]["FatJetGood_pt"]
     refs = references(output, catalog)
     flavor_axis = hist.axis.Integer(0, len(FLAVORS), name="truth_flavor", underflow=False, overflow=False)
     qcd_by_dataset = {}
@@ -175,28 +271,19 @@ def run(manifest_path, map_dir):
             data = ref["DATA_BTagMu"]
             total = {label: ref["VJets_top"] + h for label, h in qcd[field].items()}
             draw(field, data, total, folder)
+            if field == "pt":
+                comparison = map_dir / "closure_map_inputs"
+                comparison.mkdir(exist_ok=True)
+                draw(field, data, {k: total[k] for k in ("Before", "2D")}, comparison)
             for label, h in total.items():
                 y = data.values()
                 writer.writerow((field, label, y.sum(), h.values().sum(), abs(y - h.values()).sum() / y.sum()))
     print(f"{len(FIELDS)} plots and comparison.csv in {folder}", flush=True)
-    for label, suffix in MAPS.items():
+    for label, suffix in {"Before": "before", **MAPS}.items():
         dest = map_dir / "stacks" / suffix
         dest.mkdir(parents=True, exist_ok=True)
-        variables = inclusive_variables(output, qcd_by_dataset, label)
+        selected = {ds: {"pt": v["pt"]} for ds, v in qcd_by_dataset.items()} if label == "Before" else qcd_by_dataset
+        variables = inclusive_variables(output, selected, label)
         metadata = output["datasets_metadata"]
-        with NamedTemporaryFile(dir=dest, delete=False) as stream:
-            tmp = Path(stream.name)
-        try:
-            save({"variables": variables, "datasets_metadata": metadata}, str(tmp))
-            tmp.replace(dest / "output_inclusive.coffea")
-        finally:
-            tmp.unlink(missing_ok=True)
+        save_coffea({"variables": variables, "datasets_metadata": metadata}, dest / "output_inclusive.coffea")
         plot_stacks(variables, metadata, dest / "plots")
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("manifest", type=Path, help="Original completed GParT campaign manifest")
-    parser.add_argument("map_dir", type=Path, help="Directory containing the three QCD correction JSON files")
-    args = parser.parse_args()
-    run(args.manifest, args.map_dir)

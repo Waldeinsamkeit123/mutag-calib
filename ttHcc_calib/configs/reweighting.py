@@ -19,6 +19,7 @@ from ttHcc_calib.processors.reweighting import DtqqReweightProcessor
 
 HERE = Path(__file__).resolve().parent
 DATASETS = HERE.parent / "datasets"
+PT_PLOT_EDGES = range(250, 1010, 10)
 
 
 def region_mask(events, params, **kwargs):
@@ -43,7 +44,7 @@ def histograms(binning):
         "FatJetGood_pt_eta": HistConf([position, pt, eta]),
         "FatJetGood_pt_eta_tau21": HistConf([position, pt, eta, tau]),
         "FatJetGood_pt_eta_tau21_bintau05": HistConf([position, pt, eta, fine_tau]),
-        "FatJetGood_pt": HistConf([pt]),
+        "FatJetGood_pt": HistConf([axis("pt", r"FatJet $p_T$ [GeV]", PT_PLOT_EDGES)]),
         "FatJetGood_eta": HistConf([eta]),
         "FatJetGood_tau21": HistConf([fine_tau]),
         "FatJetGood_mreg_X2p": HistConf([axis("mreg_X2p", "X2p mass [GeV]", range(40, 221, 5))]),
@@ -60,7 +61,9 @@ def histograms(binning):
 
 def make_config(filesets=None, *, signal_response=False, probe_table=False):
     """Construct the analysis config; pass PocketCoffea filesets to run an explicit subset."""
-    params = OmegaConf.merge(OmegaConf.load(HERE / "2024.json"), OmegaConf.load(HERE / "jme_2024.json"))
+    local = OmegaConf.load(HERE / "2024.json")
+    upstream = [OmegaConf.load(files("mutag_calib") / name) for name in local.pop("mutag_parameter_files")]
+    params = OmegaConf.merge(*upstream, local, OmegaConf.load(HERE / "jme_2024.json"))
     style = OmegaConf.load(files("pocket_coffea.parameters") / "plotting_style.yaml").plotting_style
     style.plot_upper_label.by_year = {"2024": params.lumi.picobarns["2024"].tot / 1000}
     params.plotting_style = style

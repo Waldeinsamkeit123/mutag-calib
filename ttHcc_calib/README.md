@@ -2,7 +2,7 @@
 
 第一遍 PocketCoffea 从 BTagMu 数据和控制区 MC 建立 μ-tagged AK8 probe 的共同分母，输出按候选位置、运动学、flavor 和 D_tqq 区域分类的直方图。这样可以从数据中扣除非 QCD 背景，估计 QCD MC 的运动学权重，也能在同一批 probe 上统计 cc pass/fail。最终提取 flavor 标定还需要模板与拟合。
 
-项目位于仓库根目录的 `ttHcc_calib/`，与上游 Python 包 `mutag_calib/` 同级。在 lxplus 上从 `/eos/user/h/hanw/Fatjet_Calib/mutag-calib` 执行文中的命令。本报告对应 2026-12-02 验证的版本。
+项目位于仓库根目录的 `ttHcc_calib/`，与上游 Python 包 `mutag_calib/` 同级。在 lxplus 上从 `/eos/user/h/hanw/Fatjet_Calib/mutag-calib` 执行文中的命令。2026-12-02 的生产配置随批次冻结。下文的绘图和配置入口对应当前工作树，已与本地上游版本 `b3875cb` 核对。
 
 ## 从哪里读代码
 
@@ -11,12 +11,33 @@
 | 一次处理包括哪些 skim、calibrator、权重、类别和直方图？ | [configs/reweighting.py](configs/reweighting.py) 的 `make_config` 和 `histograms`。这是可交给 PocketCoffea 原生 runner 的 Configurator。 |
 | 某个事件或 AK8 在哪一步被淘汰？ | [processors/base.py](processors/base.py) 的 `MuTagProbeProcessor`，沿 skim、校准后运动学、μ 匹配、质量窗记录事件数和 AK8 数。 |
 | D_tqq 如何计算？如何改 WP？ | [processors/reweighting.py](processors/reweighting.py) 的 `DtqqReweightProcessor` 在共同分母上计算分数和区域。阈值在 [configs/2024.json](configs/2024.json)。 |
-| HLT、Golden JSON、事件质量、PU、亮度、cut 和重加权分箱在哪？ | [configs/2024.json](configs/2024.json)。Golden JSON 路径由项目使用的 PocketCoffea 环境解析。 |
+| HLT、Golden JSON、事件质量、PU、亮度、cut 和重加权分箱在哪？ | [configs/2024.json](configs/2024.json) 记录 2024 选择、重加权分箱和引用的官方配置。Golden JSON 路径由 PocketCoffea 环境解析。 |
 | JEC/JER 对应哪个版本？ | [configs/jme_2024.json](configs/jme_2024.json) 固定 payload 和版本。[calibration.py](calibration.py) 对接 Pepper 中心 AK8 运动学和上游 soft-drop 排序接口。 |
 | 有哪些 data/MC？ | [datasets/2024.json](datasets/2024.json) 含分组、DAS 名称、PFN、文件规模和 MC 有效截面。[覆盖记录](datasets/data_coverage_2024.json) 和 [待确认截面](datasets/pending_rates_2024.json) 单独保存。 |
 | 信号形状与运动学权重的入口在哪？ | [configs/signal_response.py](configs/signal_response.py) 使用单独的 [信号目录](datasets/signal_response_2024.json)。[make_maps.py](make_maps.py) 对接上游运动学重加权导出函数。 |
 
 公共处理器派生自上游 [fatjetBaseProcessor](../mutag_calib/workflows/fatjet_base.py)。非孤立 μ、μ 和 SV 匹配、SV 修正质量、flavor cut、prescale 和 soft-drop 校准直接调用共享实现。新增 tagger 区域时，可继承 `MuTagProbeProcessor`，在 `define_common_variables_after_presel` 调用父类后添加分数和区域，在对应 Configurator 注册类别与直方图。项目启动脚本使用仓库上一级的 `calibration_env_20261029` 和固定容器。两个旧 D0 工程不在新包的运行依赖中。
+
+## 绘图入口与上游实现
+
+在仓库根目录运行 `ttHcc_calib/run_python.sh -m ttHcc_calib.plot --help`。所有 ttHcc 绘图命令都从这个入口启动。
+
+| 子命令 | 输入 | 产物 |
+|---|---|---|
+| `parent MANIFEST [--pt-only]` | 父批次的 manifest、合并直方图、官方分箱 pT 缓存；旧分箱首次从 probes 补填 | `plots/` 下按过程、三种及五种 flavor 的重加权前图 |
+| `stacks INPUT.coffea` | 已保存的 inclusive 堆叠直方图 | 输入文件旁的 `plots/`，可直接重画重加权后的结果 |
+| `reweighting MANIFEST MAP_DIR` | 父批次、三张 correctionlib map | 三张 map 的闭合对照、CSV 和每种权重的堆叠。重用父批次 pT 缓存 |
+| `tagger MANIFEST MAP_DIR` | 父批次 probes、冻结 WP、三张 map | `tagger_diagnostics/` 下的通过、未通过和 Xbb 诊断图 |
+| `validate MANIFEST MAP_DIR` | 全年生产直方图、三张 map、原闭合 CSV 和冻结 probes | `validation/` 下的分箱、负权重、边界、tagger 与参考分数检查 |
+
+| 分析内容 | 使用的实现 | ttHcc 的选择 |
+|---|---|---|
+| Inclusive 堆叠 | 官方 workflow 使用的 PocketCoffea `PlotManager`；μ-tag 的 `classify_samples` 和官方配色 | 过程分组含额外 ttbar 通道，另提供五种互斥 truth flavor |
+| 分区图 | [plot.py](plot.py) 给 tagger 诊断和验证图绘制带符号的 MC 堆叠、统计误差和 Data/MC 比值 | 分区使用冻结的工作点 |
+| GloParT Xbb 分数 | Parquet 的[计算函数](processors/reweighting.py) 按[官方 processor](../mutag_calib/workflows/fatjet_base.py) 的分量顺序计算 | inclusive 和 τ21 子集使用同一函数 |
+| 直方图分箱 | [2024 配置](configs/2024.json) 固定三张 map 的轴，[ttHcc 配置](configs/reweighting.py) 定义一维 pT 和 leading μ pTrel。测试逐轴核对[官方 Run-3 定义](../mutag_calib/configs/pt_reweighting/ptreweighting_run3.py) | 一维 pT 图显示 250–1000 GeV，map 的 pT 末格覆盖 900–2500 GeV |
+| 运动学权重 | 官方 `pt_reweighting` 推导 map；分区图与闭合图共用一次 nominal 权重计算函数 | 从数据扣除本批次全部非 QCD 背景，比较 2D 与两种 3D 分箱 |
+| 触发与对象参数 | [2024 配置](configs/2024.json) 给出上游 object preselection、Run-3 trigger 和 prescale 文件路径 | 保留 Tight Lepton Veto ID、Pepper AK8 校准、X2p 窗、固定候选及 V6 分区 |
 
 ## 第一遍的选择顺序
 
@@ -33,7 +54,7 @@
 | 9 | AK8 与 SV | 对已 μ-tag 的候选计算 `mreg_X2p = mass_raw × globalParT3_massCorrX2p`，其中 `mass_raw = Nano FatJet.mass × (1 − Nano rawFactor)`。闭区间 50–200 GeV 内至少有一个 probe 才保留事件。在这些事件内，上游先向**全部已 μ-tag 的固定候选**分配修正质量后的 SV（最近邻，ΔR < 0.8），再按已计算的质量窗取最终输出。窗外邻居可以拥有自己的 SV。 |
 | 10 | probe | 给共同分母中的每个 probe 填 inclusive 和适用的 D_tqq 区域，另外填 `tau030`。D_tqq 工作点和 τ₂₁ < 0.30 均在分母建成之后使用。 |
 
-直接复用的物理代码见[非孤立 μ](../mutag_calib/lib/leptons.py)、[μ 匹配](../mutag_calib/lib/muon_matching.py)、[SV](../mutag_calib/lib/sv.py)、[flavor](../mutag_calib/configs/fatjet_base/custom/functions.py) 和 [soft-drop 校准](../mutag_calib/lib/calibrators.py)。官方通用第一遍在 [ptreweighting_run3.py](../mutag_calib/configs/pt_reweighting/ptreweighting_run3.py)。本地复用的上游 checkout 是 `53ba052`。
+直接复用的物理代码见[非孤立 μ](../mutag_calib/lib/leptons.py)、[μ 匹配](../mutag_calib/lib/muon_matching.py)、[SV](../mutag_calib/lib/sv.py)、[flavor](../mutag_calib/configs/fatjet_base/custom/functions.py) 和 [soft-drop 校准](../mutag_calib/lib/calibrators.py)。官方通用第一遍在 [ptreweighting_run3.py](../mutag_calib/configs/pt_reweighting/ptreweighting_run3.py)。本次复用核对使用本地 `upstream/main` 的 `b3875cb`；历史生产的代码和配置以各批次冻结包为准。
 
 ## D_tqq 区域与 flavor
 
@@ -126,6 +147,13 @@ ttHcc_calib/run_python.sh -m unittest discover -s ttHcc_calib/tests -p 'test_*.p
 `bash merge_and_plot_missing.sh` 可用本批次的 `output_all.coffea` 和三份 `plot_parameters*.yaml`
 重画 15 个 inclusive 变量。按过程、三种 flavor、五种 flavor 的图分别保存在本批次的
 `plots/inclusive/`、`plots/by_flavor/inclusive/` 和 `plots/by_five_flavor/inclusive/`。小规模 Parquet 示例及其 MC 归一化分母在 `pilot/`。
+单独重画父目录中重加权前的三张 pt 图可以运行以下命令。它从本批次的原始 probe 权重填充 250–1000 GeV 的 75 个 bins，缓存为 `output_pt_before.coffea`。pt ≥ 1000 GeV 进入 overflow。
+
+```bash
+ttHcc_calib/run_python.sh -m ttHcc_calib.plot parent --pt-only \
+  /afs/cern.ch/user/h/hanw/.mutag-condor/Dtqq_2024_20261204_gpart/manifest.json
+```
+
 旧批次与主样本的逐 dataset 差异见主样本目录的 `comparison_to_Dtqq_2024_20261202_v1.json`。
 旧全年合并文件位于同级的 `archive/Dtqq_2024_20261202_v1/`；该目录的 `parts_distinct/` 保留 104 个有差异的旧分片，`partition_comparison.json` 列出全部 300 个分片的比对结果。
 
@@ -189,8 +217,12 @@ find "$OUT/parts" -maxdepth 1 -name 'j*.coffea' -type f | wc -l
 cd /eos/user/h/hanw/Fatjet_Calib/mutag-calib
 OUT=/eos/user/h/hanw/ttHcc/mutag_data/2024/Dtqq_2024/pocketcoffea/Dtqq_2024_20261204_gpart
 CTL=/afs/cern.ch/user/h/hanw/.mutag-condor/Dtqq_2024_20261204_gpart
-ttHcc_calib/run_python.sh -m ttHcc_calib.plot_qcd_reweighting "$CTL/manifest.json" "$OUT/qcd_reweighting_v1"
+ttHcc_calib/run_python.sh -m ttHcc_calib.plot reweighting "$CTL/manifest.json" "$OUT/qcd_reweighting_v1"
 ```
+
+一维 FatJet pt 图与上游 Run-3 配置一致，范围 250–1000 GeV，bin 宽 10 GeV。本分析选择 pt > 300 GeV。pt ≥ 1000 GeV 的 probes 保存在 overflow，绘图和 CSV 的可见产额仅使用常规 bins。二维、三维权重继续使用地图本身的可变 pt 分箱，最后一格为 900–2500 GeV。旧批次的一维分箱较粗，绘图入口会从保存的 probe 表重新填充。
+
+`closure_inclusive/pt.png` 比较重加权前与三张 map，`closure_map_inputs/pt.png` 单独比较重加权前与 2D。GParT 批次原来按 map 分箱画的对照图保存在 `closure_map_inputs/pt_map_bins.png`。三种堆叠方式的重加权前 pt 图在 `stacks/before/plots/`。
 
 输出位于 `$OUT/qcd_reweighting_v1/closure_inclusive/`。每个变量在应用地图前会与原 QCD 直方图逐 bin 核对 Σw 和 Σw²，包含上下溢。`comparison.csv` 给出普通可见 bins 的产额及 Σ|data−MC|/Σdata；该量用于描述偏差，不作显著性解释。地图输入变量在同样本上的闭合可以检查实现。检查对其他观测量的影响时，先看 X2p、校准后的 soft-drop mass、D0 和 Dtqq。图中使用 nominal 权重；数据点的误差棒是数据统计误差。
 
@@ -207,9 +239,28 @@ ttHcc_calib/run_python.sh -m ttHcc_calib.plot_qcd_reweighting "$CTL/manifest.jso
 例如，用保存的标准 3D 直方图重新绘制这 45 张图时，直接运行
 
 ```bash
-ttHcc_calib/run_python.sh -m ttHcc_calib.stack_plots \
+ttHcc_calib/run_python.sh -m ttHcc_calib.plot stacks \
   "$OUT/qcd_reweighting_v1/stacks/pt_eta_tau21/output_inclusive.coffea"
 ```
+
+## 第二遍生产前的 QCD map 验证
+
+在上一节设置好 `CTL` 和 `OUT` 后运行
+
+```bash
+ttHcc_calib/run_python.sh -m ttHcc_calib.plot validate \
+  "$CTL/manifest.json" "$OUT/qcd_reweighting_v1"
+```
+
+[验证入口](validate_reweighting.py) 先用原始多维直方图核对各 map 的扣除、误差和负 bin，再按 manifest 单次读取全年 Parquet。工作点取自该批次的 `analysis.tar.gz`。只有 QCD probes 乘 map，读入原来固定的 `pos`，截面和 signed genWeight 沿用第一次生产。扫描结束会将每个 dataset 的分区数与生产 cutflow 对照，并与原 inclusive `comparison.csv` 核对。输出在 `$OUT/qcd_reweighting_v1/validation/`。
+
+| 要检查的量 | 产物 |
+|---|---|
+| 三张 map 在 inclusive 与 τ₂₁ < 0.30 的闭合，以及实际 cc pass/fail 效率 | `binning_comparison/agreement.csv`、`wp_yields.csv` 和 `wp_map_differences.csv` |
+| 各原始负 bin 的过程分解、局部合并和 QCD probes 的实际贡献 | `negative_weights/negative_cells.csv`、`merged_groups.csv` 和 `probe_impact.csv`。候选 correctionlib JSON 单独命名 |
+| 越界及 900–2500 GeV 内部形状 | `overflow/probes.csv` 和 `high_pt.csv` |
+| 实际工作点、pT 分段、质量及子结构下的 tagger 形状 | `tagger_study/`，三种分数在共同有效分母下的对照见 `reference_comparison/` |
+| 全年覆盖、输入哈希及本批次的物理解读 | `scan.json` 和 `report.md` |
 
 ## BBvsCC 和 GloParT3 Xbb 的专项图
 
@@ -217,14 +268,14 @@ ttHcc_calib/run_python.sh -m ttHcc_calib.stack_plots \
 `analysis.tar.gz` 中读取 WP。以下命令生成重加权前以及三种 QCD map 下的三类 truth flavor 图。
 
 ```bash
-ttHcc_calib/run_python.sh -m ttHcc_calib.plot_tagger_diagnostics \
+ttHcc_calib/run_python.sh -m ttHcc_calib.plot tagger \
   "$CTL/manifest.json" "$OUT/qcd_reweighting_v1"
 ```
 
 结果在 `$OUT/qcd_reweighting_v1/tagger_diagnostics/`。每种权重各有四张专项图。标准 3D 的 `pt_eta_tau21/` 还保存以下分区图。
 
 - 在 `tau21 < 0.30` 中，按有效 `Dtqq >= 0.7874` 和 `Dtqq < 0.7874` 分别画 BBvsCC。通过图以 0.80 标出 cc/bb 边界，更大的一侧属于 bb。
-- 标准 3D 目录下的 `<变量>_Dtqq_{pass,fail}_tau030.png` 使用同一通过和未通过分母。除 BBvsCC 外的 14 个标准变量包括 X2p 回归质量、AK8 质量、校准前后的 soft-drop 质量、pt、η、φ、τ21、D0、Dtqq 和四个 GParT 分量（Xbb、Xcc、QCD、TopbWqq）。分箱来自父批次的合并直方图。
+- 标准 3D 目录下的 `<变量>_Dtqq_{pass,fail}_tau030.png` 使用同一通过和未通过分母。除 BBvsCC 外的 14 个标准变量包括 X2p 回归质量、AK8 质量、校准前后的 soft-drop 质量、pt、η、φ、τ21、D0、Dtqq 和四个 GParT 分量（Xbb、Xcc、QCD、TopbWqq）。pt 使用上游 10 GeV 绘图分箱，其余变量的分箱来自父批次的合并直方图。
 - GloParT3 Xbb 对 QCD+TopbW+W 的分数同时提供共同分母和 `tau21 < 0.30` 两张图，均包含所有 Dtqq 区域。TopbW 包含上游定义的五个 top 分量，W 为 Xqq+Xcs。图上的 0.369、0.90、0.99 是报告的 hadronic 参考线。
 - 每张图显示 BTagMu 数据和 light、b+bb、c+cc 的 MC 堆叠，以及 Data/MC 比值。误差带为固定 nominal map 下的 MC 统计误差。有定义的分数 1 计入最后一格。未定义分数的 probes 独立计数。
 - `counts.json` 保存未加权的逐 dataset 计数；`histograms.coffea` 保存绘图的加权产额和方差。

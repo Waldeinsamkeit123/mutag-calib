@@ -51,7 +51,11 @@ markers = [
 
 [tool.setuptools.package-data]
 "ttHcc_calib" = ["README.md", "run_python.sh", "batch/*.sh", "configs/*.json", "datasets/*.json", "datasets/*.json.gz", "validation/*.json"]
-mutag_calib = ["mutag_calib/configs/*.txt",
+mutag_calib = ["configs/params/object_preselection.yaml",
+              "configs/params/triggers_run3.yaml",
+              "configs/params/triggers_prescales_run3.yaml",
+              "configs/params/plotting_style.yaml",
+              "mutag_calib/configs/*.txt",
               "mutag_calib/configs/*.yaml",
               "mutag_calib/configs/*.json",
               "mutag_calib/configs/*.txt.gz"]

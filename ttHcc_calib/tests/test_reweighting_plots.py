@@ -1,17 +1,51 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
+from coffea.util import load, save
 import hist
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from ttHcc_calib.plot_qcd_reweighting import FIELDS, FLAVORS, fill_qcd
+from ttHcc_calib.qcd_reweighting import FIELDS, FLAVORS, fill_qcd, plot_parent
 
 
 class ReweightedStackTest(unittest.TestCase):
+    def test_legacy_pt_refilled_at_10_gev_and_keeps_overflow(self):
+        pt = np.array([931., 942., 999., 1000., 1800.])
+        name = "FatJetGood_pt"
+        h = hist.Hist(hist.axis.StrCategory(["inclusive"], name="cat"),
+                      hist.axis.Variable([250., 900., 2500.], name=name), storage=hist.storage.Weight())
+        h.fill("inclusive", pt)
+        sample, ds = "DATA_BTagMu", "dataC_2024"
+        output = {"variables": {name: {sample: {ds: h}}},
+                  "datasets_metadata": {"by_dataset": {ds: {"sample": sample}}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            probes = Path(tmp) / "probes"
+            probes.mkdir()
+            pq.write_table(pa.table({"pt": pt, "weight_before_sumgen": np.ones(len(pt))}), probes / "j0000.parquet")
+            manifest = Path(tmp) / "manifest.json"
+            manifest.write_text(json.dumps({"output": tmp, "jobs": {"j0000": {"dataset": ds}}}))
+            save(output, str(Path(tmp) / "output_all.coffea"))
+            with patch("ttHcc_calib.qcd_reweighting.plot_stacks") as render:
+                plot_parent(manifest, pt_only=True)
+                self.assertEqual(render.call_args.args[2], Path(tmp) / "plots")
+                with patch("ttHcc_calib.qcd_reweighting.inclusive_plot_pt") as refill:
+                    plot_parent(manifest, pt_only=True)
+                    refill.assert_not_called()
+            rebuilt = load(str(Path(tmp) / "output_pt_before.coffea"))["variables"][name]
+        result = rebuilt[sample][ds][{"cat": "inclusive"}]
+        np.testing.assert_array_equal(result.axes[0].edges, np.arange(250, 1010, 10))
+        self.assertEqual(result[hist.loc(931.)].value, 1)
+        self.assertEqual(result[hist.loc(942.)].value, 1)
+        self.assertEqual(result[-1].value, 1)
+        self.assertEqual(result.values(flow=True)[-1], 2)
+        self.assertEqual(result.sum(flow=True).variance, len(pt))
+
     def test_signed_weights_flow_bins_and_exclusive_flavors(self):
         pt = np.array([-1., 0.5, 1., 3., 0.5, 0.5])
         position = np.array([0, 1, 1, 0, 1, 0])

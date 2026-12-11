@@ -2,15 +2,31 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import awkward as ak
 import hist
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from ttHcc_calib.plot_tagger_diagnostics import PASS, FAIL, PROBS, XBB, book, fill, xbb_score
+from mutag_calib.workflows.fatjet_base import GLOPART_TOPW_BRANCHES, GLOPART_XBBVSQCD_BRANCHES
+from ttHcc_calib.tagger_diagnostics import PASS, FAIL, PROBS, XBB, book, fill, xbb_score
 
 
 class TaggerDiagnosticTest(unittest.TestCase):
+    def test_same_glopart_score_for_nanoaod_jets_and_flat_probes(self):
+        cols = {f"globalParT3_{key}": np.array([0.13 + i * 0.007, 0., 0.21], dtype="f4")
+                for i, key in enumerate(PROBS)}
+        self.assertEqual(set(cols), GLOPART_XBBVSQCD_BRANCHES | GLOPART_TOPW_BRANCHES)
+        xbb = cols["globalParT3_Xbb"]
+        total = (xbb + cols["globalParT3_QCD"] + cols["globalParT3_TopbWq"] + cols["globalParT3_TopbWqq"]
+                 + cols["globalParT3_TopbWtauhv"] + cols["globalParT3_TopbWev"] + cols["globalParT3_TopbWmv"]
+                 + cols["globalParT3_Xqq"] + cols["globalParT3_Xcs"])
+        with np.errstate(invalid="ignore"):
+            expected = np.where(total > 0, xbb / total, -999.)
+        np.testing.assert_array_equal(xbb_score(cols), expected)
+        jets = ak.unflatten(ak.Array(cols), [2, 0, 1])
+        self.assertEqual(ak.to_list(xbb_score(jets)), [expected[:2].tolist(), [], expected[2:].tolist()])
+
     def test_split_invalids_and_closed_score_endpoint(self):
         wp = {"dtqq_wp": .7874, "bb_vs_cc_wp": .8, "tau21_wp": .3}
         high = np.float32(.7874)

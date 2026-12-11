@@ -3,8 +3,24 @@ import awkward as ak
 import numpy as np
 from coffea.processor import column_accumulator
 
+from mutag_calib.configs.fatjet_base.custom.functions import tau21_mask
+
 from .base import MuTagProbeProcessor
 from .probe_table import probe_rows
+
+
+# Preserve the float32 addition order of the upstream fatjetBaseProcessor.
+XBB_QCDTOPW_COMPONENTS = ("Xbb", "QCD", "TopbWq", "TopbWqq", "TopbWtauhv", "TopbWev", "TopbWmv", "Xqq", "Xcs")
+
+
+def glopart_xbb_vs_qcdtopw(jets):
+    """Reconstruct the HHbbττ reference discriminator from the saved GloParT columns."""
+    xbb = jets["globalParT3_Xbb"]
+    denominator = xbb
+    for name in XBB_QCDTOPW_COMPONENTS[1:]:
+        denominator = denominator + jets["globalParT3_" + name]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(denominator > 0, xbb / denominator, -999.0)
 
 
 def d0_score(jets):
@@ -54,7 +70,8 @@ class DtqqReweightProcessor(MuTagProbeProcessor):
         self.events["FatJetGood"] = ak.with_field(probes, region, "region")
         for label, code in self.region_codes.items():
             self._count_jets(label, probes[region == code], variation)
-        self._count_jets("tau21_subset", probes[probes.tau21 < wp.tau21_wp], variation)
+        tau030 = tau21_mask(self.events, {"tau21": wp.tau21_wp})
+        self._count_jets("tau21_subset", probes[tau030], variation)
 
     def fill_column_accumulators_extra(self, variation):
         if self.workflow_options.get("probe_table") and variation == "nominal":

@@ -1,4 +1,5 @@
 import unittest
+from importlib.resources import files
 from unittest.mock import patch
 
 import awkward as ak
@@ -8,10 +9,36 @@ from coffea.processor import accumulate
 from omegaconf import OmegaConf
 from pocket_coffea.lib.cut_functions import get_nObj_min
 
+from ttHcc_calib.configs.reweighting import cfg
 from ttHcc_calib.processors.reweighting import DtqqReweightProcessor, d0_score, dtqq_regions
 
 
 class ProbeSelectionTest(unittest.TestCase):
+    def test_2024_upstream_parameters_and_tthcc_jet_id(self):
+        params = cfg.parameters
+        directory = files("mutag_calib") / "configs/params"
+        for name, key in (("triggers_run3", "HLT_triggers"), ("triggers_prescales_run3", "HLT_triggers_prescales")):
+            official = OmegaConf.load(directory / f"{name}.yaml")
+            self.assertEqual(params[key]["2024"], official[key]["2024"])
+        objects = OmegaConf.load(directory / "object_preselection.yaml").object_preselection
+        self.assertEqual(params.object_preselection.Muon, objects.Muon)
+        self.assertEqual(params.object_preselection.FatJet, OmegaConf.merge(objects.FatJet, {"jetId": 4}))
+
+    def test_run3_map_and_display_binning(self):
+        from mutag_calib.configs.pt_reweighting.ptreweighting_run3 import variables as official
+        from pocket_coffea.lib.hist_manager import get_hist_axis_from_config
+
+        for suffix in ("pt", "pt_eta", "pt_eta_tau21", "pt_eta_tau21_bintau05", "ptrel_leadmuon"):
+            name = "FatJetGood_" + suffix
+            ours = cfg.variables[name].axes
+            upstream = official[name].axes
+            self.assertEqual([a.name for a in ours], [a.name for a in upstream])
+            for current, reference in zip(ours, upstream):
+                a, b = map(get_hist_axis_from_config, (current, reference))
+                self.assertIs(type(a), type(b))
+                np.testing.assert_array_equal(a.edges, b.edges)
+                self.assertEqual(a.traits, b.traits)
+
     def test_d0_does_not_depend_on_the_top_score(self):
         jets = ak.zip({"globalParT3_Xbb": [[0.25, 0.0]],
                        "globalParT3_Xcc": [[0.5, 0.0]],

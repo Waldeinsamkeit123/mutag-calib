@@ -25,6 +25,8 @@ def freeze(archive_path):
     sources = [REPO / name for name in upstream] + [PACKAGE / "__init__.py", PACKAGE / "calibration.py"]
     for subdir in ("configs", "processors", "batch"):
         sources.extend(p for p in (PACKAGE / subdir).iterdir() if p.suffix in (".py", ".json", ".sh"))
+    config = json.loads((PACKAGE / "configs/2024.json").read_text())
+    sources.extend(REPO / "mutag_calib" / name for name in config["mutag_parameter_files"])
     sources.append(PACKAGE / "datasets/2024.json")
     with tarfile.open(archive_path, "w:gz", compresslevel=3) as archive:
         for path in sorted(sources):
