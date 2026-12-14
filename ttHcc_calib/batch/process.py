@@ -33,11 +33,18 @@ def copy_input(source, checksum, local):
     raise OSError(f"Could not stage {source}")
 
 
-def run_part(job, probe_path=None):
+def run_part(job, probe_path=None, *, mode=None, config_path=None):
     dataset = job["dataset"]
     metadata = job["metadata"]
-    cfg = make_config({dataset: {"metadata": metadata, "files": [f["url"] for f in job["files"]]}},
-                      probe_table=probe_path is not None)
+    files = {dataset: {"metadata": metadata, "files": [f["url"] for f in job["files"]]}}
+    row_type = ROW_TYPE
+    if mode is None:
+        cfg = make_config(files, probe_table=probe_path is not None)
+    else:
+        from ttHcc_calib.configs.templates import make_config as template_config
+        if probe_path is not None:
+            from ttHcc_calib.processors.templates import ROW_TYPE as row_type
+        cfg = template_config(files, probe_table=probe_path is not None, mode=mode, config_path=config_path)
     cfg.do_postprocessing = False
     cfg.load()
     runner = processor.Runner(
@@ -46,7 +53,7 @@ def run_part(job, probe_path=None):
     )
 
     schema = pa.schema([("dataset", pa.string()), ("source_lfn", pa.string()),
-                        *[(name, pa.from_numpy_dtype(ROW_TYPE[name])) for name in ROW_TYPE.names]])
+                        *[(name, pa.from_numpy_dtype(row_type[name])) for name in row_type.names]])
 
     def results(writer):
         for item in job["files"]:
@@ -65,8 +72,14 @@ def run_part(job, probe_path=None):
                         raise ValueError(f"{local.name}: probe table and cutflow disagree")
                     if count:
                         cols = [pa.repeat(dataset, count), pa.repeat(lfn(item["url"]), count)]
-                        cols.extend(batch.value[name] for name in ROW_TYPE.names)
+                        cols.extend(batch.value[name] for name in row_type.names)
                         writer.write_table(pa.Table.from_arrays(cols, schema=schema))
+            if mode is not None:
+                result["file_ledger"] = {
+                    lfn(item["url"]): {"dataset": dataset, "entrystart": 0, "entrystop": found,
+                                       "adler32": item["adler32"],
+                                       "sum_genweights": result.get("sum_genweights", {}).get(dataset)}
+                }
             yield result
 
     # Write at most one input file's rows at a time, including a typed empty
@@ -81,5 +94,8 @@ if __name__ == "__main__":
     cli.add_argument("job", type=Path)
     cli.add_argument("output", type=Path)
     cli.add_argument("--probes", type=Path)
+    cli.add_argument("--mode", choices=("templates", "map_shapes", "templates_shapes"))
+    cli.add_argument("--config", type=Path)
     args = cli.parse_args()
-    save(run_part(json.loads(args.job.read_text()), args.probes), str(args.output))
+    out = run_part(json.loads(args.job.read_text()), args.probes, mode=args.mode, config_path=args.config)
+    save(out, str(args.output))

@@ -12,8 +12,8 @@ from pocket_coffea.utils.plot_utils import PlotManager
 
 from mutag_calib.utils.signal_proxy import classify_samples
 from ttHcc_calib.configs.reweighting import cfg
+from ttHcc_calib.processors.probe_table import FLAVORS
 
-FLAVORS = ("l", "c", "b", "cc", "bb")
 FIVE_FLAVOR_COLORS = {"l": "#bd1f01", "c": "#E69F00", "cc": "#F0D451", "b": "#0072B2", "bb": "#56B4E9"}
 PROCESSES = {"QCD_MuEnriched": "QCD (muon-enriched)", "VJets": "V+jets", "SingleTop": "Single top",
              "TTto4Q": r"$t\bar{t}$ (hadronic)", "TTbar": r"$t\bar{t}$ (leptonic decays)"}
@@ -41,11 +41,21 @@ def draw_flavor_stack(ax, ratio_ax, edges, components, data, *, data_label="Data
     return total
 
 
+def stack_groups(mc):
+    """Use the same process and truth partitions for both passes."""
+    processes = {p: [key for key in mc if key.startswith(p + "__")] for p in PROCESSES}
+    official = classify_samples(mc)
+    three = {f: official[f] for f in ("light", "c", "b")}
+    five = {f: [key for key in mc if key.endswith("__" + f)] for f in FIVE_FLAVOR_COLORS}
+    unknown = [key for key in mc if key.endswith("__unknown")]
+    if unknown:
+        three["unknown"] = five["unknown"] = unknown
+    return processes, three, five
+
+
 def plot_stacks(variables, metadata, folder):
-    by_process = {p: [f"{p}__{f}" for f in FLAVORS] for p in PROCESSES}
-    official = classify_samples(member for members in by_process.values() for member in members)
+    by_process, official, five = stack_groups([f"{p}__{f}" for p in PROCESSES for f in FLAVORS])
     colors = OmegaConf.load(files("mutag_calib.configs") / "params" / "plotting_style.yaml").plotting_style.colors_mc
-    five = {f: [f"{p}__{f}" for p in PROCESSES] for f in ("l", "c", "cc", "b", "bb")}
     views = {
         "": (by_process, PROCESSES, None),
         "by_flavor": ({"l": official["light"], "c": official["c"], "b": official["b"]},
@@ -90,6 +100,14 @@ def main(argv=None):
         cmd = commands.add_parser(name, help=help_text)
         cmd.add_argument("manifest", type=Path)
         cmd.add_argument("map_dir", type=Path)
+    shapes = commands.add_parser("map-shapes", help="Check first-pass JES/JER QCD maps against BTagMu data")
+    shapes.add_argument("firstpass", type=Path)
+    shapes.add_argument("campaign", type=Path)
+    templates = commands.add_parser("templates", help="Draw the second-pass Rcc, Rbb and RF templates")
+    templates.add_argument("input", type=Path)
+    templates.add_argument("--output", type=Path)
+    templates.add_argument("--label", default="Templates")
+    templates.add_argument("--shapes", type=Path, help="Optional merged MC-only JES/JER templates")
     args = parser.parse_args(argv)
     if args.plot == "stacks":
         output = load(str(args.input))
@@ -103,9 +121,15 @@ def main(argv=None):
     elif args.plot == "tagger":
         from ttHcc_calib.tagger_diagnostics import run
         run(args.manifest, args.map_dir)
-    else:
+    elif args.plot == "map-shapes":
+        from ttHcc_calib.make_shape_maps import plot
+        plot(args.firstpass, args.campaign)
+    elif args.plot == "validate":
         from ttHcc_calib.validate_reweighting import run
         run(args.manifest, args.map_dir)
+    else:
+        from ttHcc_calib.template_plots import run
+        run(args.input, args.output or args.input.parent / "plots", args.label, args.shapes)
 
 
 if __name__ == "__main__":

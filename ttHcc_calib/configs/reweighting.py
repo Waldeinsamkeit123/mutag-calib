@@ -1,4 +1,5 @@
 """First PocketCoffea pass for the 2024 D_tqq control sample."""
+from copy import deepcopy
 from importlib.resources import files
 from pathlib import Path
 
@@ -8,18 +9,20 @@ from pocket_coffea.lib.cut_functions import eventFlags, get_HLTsel, get_nObj_min
 from pocket_coffea.lib.hist_manager import Axis, HistConf
 from pocket_coffea.lib.weights.common.common import common_weights
 from pocket_coffea.parameters.cuts import passthrough
-from pocket_coffea.parameters.histograms import fatjet_hists
 from pocket_coffea.utils.configurator import Configurator
 
 from mutag_calib.configs.fatjet_base.custom.cuts import get_flavor, get_nObj_minmsd, get_tau21
 from mutag_calib.configs.fatjet_base.custom.weights import SF_trigger_prescale
+from mutag_calib.configs.pt_reweighting.ptreweighting_run3 import variables as run3_variables
 from mutag_calib.lib.calibrators import FixedJetsSoftdropMassCalibrator
 from ttHcc_calib.calibration import PepperAK8Calibrator
+from ttHcc_calib.processors.probe_table import FLAVORS
 from ttHcc_calib.processors.reweighting import DtqqReweightProcessor
 
 HERE = Path(__file__).resolve().parent
 DATASETS = HERE.parent / "datasets"
-PT_PLOT_EDGES = range(250, 1010, 10)
+PT_PLOT_EDGES = tuple(run3_variables["FatJetGood_pt"].axes[0].bins)
+MAP_FIELDS = ("pt_eta", "pt_eta_tau21", "pt_eta_tau21_bintau05")
 
 
 def region_mask(events, params, **kwargs):
@@ -31,35 +34,25 @@ def histograms(binning):
         return Axis(field=field, coll="FatJetGood", name=f"FatJetGood_{field}",
                     label=label, type="variable", bins=list(edges))
 
-    position = Axis(field="pos", coll="FatJetGood", name="FatJetGood_pos",
-                    label="Pre-tag jet position", type="int", start=0, stop=2)
-    pt = axis("pt", r"$p_T$ [GeV]", binning.pt)
-    eta = axis("eta", r"$\eta$", binning.eta)
-    tau = axis("tau21", r"$\tau_{21}$", binning.tau21)
-    fine_tau = axis("tau21", r"$\tau_{21}$", binning.tau21_fine)
+    # Step two changes category and variation settings on its own copies.
+    common = ("phi", "mass", *MAP_FIELDS, "pt", "tau21", "msoftdrop_raw", "ptrel_leadmuon")
+    official = {f"FatJetGood_{field}": deepcopy(run3_variables[f"FatJetGood_{field}"]) for field in common}
+    official["FatJetGood_msoftdrop_raw"].axes[0].label = "Soft-drop mass before calibration [GeV]"
     score_edges = [i / 50 for i in range(51)]
     components = ["globalParT3_" + name for name in ("Xbb", "Xcc", "QCD", "TopbWqq")]
     return {
-        **fatjet_hists(coll="FatJetGood", fields=["phi", "mass"]),
-        "FatJetGood_pt_eta": HistConf([position, pt, eta]),
-        "FatJetGood_pt_eta_tau21": HistConf([position, pt, eta, tau]),
-        "FatJetGood_pt_eta_tau21_bintau05": HistConf([position, pt, eta, fine_tau]),
-        "FatJetGood_pt": HistConf([axis("pt", r"FatJet $p_T$ [GeV]", PT_PLOT_EDGES)]),
-        "FatJetGood_eta": HistConf([eta]),
-        "FatJetGood_tau21": HistConf([fine_tau]),
+        **official,
+        "FatJetGood_eta": HistConf([axis("eta", r"$\eta$", binning.eta)]),
         "FatJetGood_mreg_X2p": HistConf([axis("mreg_X2p", "X2p mass [GeV]", range(40, 221, 5))]),
         "FatJetGood_msoftdrop": HistConf([axis("msoftdrop", "Soft-drop mass [GeV]", range(0, 411, 10))]),
-        "FatJetGood_msoftdrop_raw": HistConf([axis("msoftdrop_raw", "Soft-drop mass before calibration [GeV]", range(0, 401, 10))]),
         "FatJetGood_Dtqq": HistConf([axis("Dtqq", r"$D_{tqq}$", score_edges)]),
-        "FatJetGood_ptrel_leadmuon": HistConf([Axis(name="FatJetGood_ptrel_leadmuon", coll="FatJetGood",
-            field="ptrel_leadmuon", label=r"Leading muon $p_{T}^{rel}$ [GeV]", bins=80, start=0, stop=40)]),
         "FatJetGood_D0": HistConf([axis("D0", r"$D_0$", score_edges)]),
         "FatJetGood_BBvsCC": HistConf([axis("BBvsCC", "BB vs CC", score_edges)]),
         **{f"FatJetGood_{name}": HistConf([axis(name, name, score_edges)]) for name in components},
     }
 
 
-def make_config(filesets=None, *, signal_response=False, probe_table=False):
+def make_config(filesets=None, *, signal_response=False, probe_table=False, configure=None):
     """Construct the analysis config; pass PocketCoffea filesets to run an explicit subset."""
     local = OmegaConf.load(HERE / "2024.json")
     upstream = [OmegaConf.load(files("mutag_calib") / name) for name in local.pop("mutag_parameter_files")]
@@ -87,13 +80,13 @@ def make_config(filesets=None, *, signal_response=False, probe_table=False):
     categories = {"inclusive": [passthrough], "tau030": [get_tau21(params.ttHcc.tau21_wp)]}
     for name, code in DtqqReweightProcessor.region_codes.items():
         categories[name] = [Cut(name=name, params={"code": code}, function=region_mask, collection="FatJetGood")]
-    cfg = Configurator(
+    options = dict(
         workflow=DtqqReweightProcessor,
         workflow_options={"probe_table": probe_table},
         parameters=params,
         datasets={
             "jsons": [str(DATASETS / catalog)],
-            "subsamples": {sample: {flavor: [get_flavor(flavor)] for flavor in ("l", "c", "b", "cc", "bb")}
+            "subsamples": {sample: {flavor: [get_flavor(flavor)] for flavor in FLAVORS}
                            for sample in samples},
         },
         skim=skim,
@@ -105,6 +98,9 @@ def make_config(filesets=None, *, signal_response=False, probe_table=False):
         variations={"weights": {"common": {"inclusive": []}}, "shape": {"common": {"inclusive": []}}},
         variables=histograms(params.ttHcc.binning),
     )
+    if configure is not None:
+        configure(options)
+    cfg = Configurator(**options)
     if filesets is not None:
         cfg.set_filesets_manually(filesets)
     return cfg

@@ -68,10 +68,12 @@ class DtqqReweightProcessor(MuTagProbeProcessor):
         probes = ak.with_field(probes, score, "Dtqq")
         probes = ak.with_field(probes, bb, "BBvsCC")
         self.events["FatJetGood"] = ak.with_field(probes, region, "region")
+        if variation != "nominal":
+            return
         for label, code in self.region_codes.items():
-            self._count_jets(label, probes[region == code], variation)
+            self._count_jets(label, probes.pt[region == code], variation)
         tau030 = tau21_mask(self.events, {"tau21": wp.tau21_wp})
-        self._count_jets("tau21_subset", probes[tau030], variation)
+        self._count_jets("tau21_subset", probes.pt[tau030], variation)
 
     def fill_column_accumulators_extra(self, variation):
         if self.workflow_options.get("probe_table") and variation == "nominal":

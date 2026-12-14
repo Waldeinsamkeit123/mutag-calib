@@ -19,7 +19,7 @@ OUTPUT = Path("/eos/user/h/hanw/ttHcc/mutag_data/2024/Dtqq_2024/pocketcoffea")
 SCHEDD = "bigbird08.cern.ch"
 
 
-def freeze(archive_path):
+def freeze(archive_path, *, extra=None):
     upstream = subprocess.check_output(
         ["git", "ls-files", "mutag_calib/*.py"], cwd=REPO, text=True).splitlines()
     sources = [REPO / name for name in upstream] + [PACKAGE / "__init__.py", PACKAGE / "calibration.py"]
@@ -27,10 +27,15 @@ def freeze(archive_path):
         sources.extend(p for p in (PACKAGE / subdir).iterdir() if p.suffix in (".py", ".json", ".sh"))
     config = json.loads((PACKAGE / "configs/2024.json").read_text())
     sources.extend(REPO / "mutag_calib" / name for name in config["mutag_parameter_files"])
+    # The official Run 3 histogram module loads both files at import time.
+    sources.extend(REPO / "mutag_calib/configs/params" / name
+                   for name in ("jets_calibration.yaml", "plotting_style.yaml"))
     sources.append(PACKAGE / "datasets/2024.json")
+    files = {str(path.relative_to(REPO)): path for path in sources}
+    files.update(extra or {})
     with tarfile.open(archive_path, "w:gz", compresslevel=3) as archive:
-        for path in sorted(sources):
-            archive.add(path, arcname=path.relative_to(REPO), recursive=False)
+        for name, path in sorted(files.items()):
+            archive.add(path, arcname=name, recursive=False)
         add_runtime(archive, REPO.parent / "calibration_env_20261029")
 
 
@@ -103,8 +108,7 @@ request_disk = 6500MB
 +JobBatchName = "{campaign}"
 +MutagProduction = "{campaign}"
 +MutagJob = "$(part)"
-joblist = queue.txt
-queue part from $(joblist)
+queue part from $(joblist:queue.txt)
 """)
         (output / "parts").mkdir(parents=True)
         (output / "probes").mkdir()

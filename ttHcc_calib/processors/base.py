@@ -42,9 +42,10 @@ class MuTagProbeProcessor(fatjetBaseProcessor):
     def apply_object_preselection(self, variation):
         jets = self.events.FatJet
         cuts = self.params.object_preselection.FatJet
-        kinematic = jets[(jets.pt > cuts.pt) & (abs(jets.eta) < cuts.eta)]
-        self._count_jets("ak8_pt_eta", kinematic, variation)
-        self._count_jets("softdrop_mass", kinematic[kinematic.msoftdrop > cuts.msd], variation)
+        if variation == "nominal":
+            kinematic = (jets.pt > cuts.pt) & (abs(jets.eta) < cuts.eta)
+            self._count_jets("ak8_pt_eta", jets.pt[kinematic], variation)
+            self._count_jets("softdrop_mass", jets.pt[kinematic & (jets.msoftdrop > cuts.msd)], variation)
 
         # Upstream builds FatJetGood with the configured Jet ID and uniquely assigns
         # each nonisolated muon to its nearest jet in that entire collection.
@@ -64,7 +65,8 @@ class MuTagProbeProcessor(fatjetBaseProcessor):
         tagged = ak.with_field(tagged, mass, "mreg_X2p")
         self.events["FatJetGood"] = ak.with_field(tagged, in_window, "inX2pWindow")
         self.events["nProbe"] = ak.sum(in_window, axis=1)
-        self._count_jets("x2p_window", tagged[in_window], variation)
+        if variation == "nominal":
+            self._count_jets("x2p_window", tagged.pt[in_window], variation)
 
     def define_common_variables_after_presel(self, variation):
         # Match SVs to all surviving muon-tagged jets, even if a neighbour fails X2p.

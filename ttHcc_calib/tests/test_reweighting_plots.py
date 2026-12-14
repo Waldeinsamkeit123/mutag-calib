@@ -46,6 +46,32 @@ class ReweightedStackTest(unittest.TestCase):
         self.assertEqual(result.values(flow=True)[-1], 2)
         self.assertEqual(result.sum(flow=True).variance, len(pt))
 
+    def test_ptrel_uses_only_matching_probe_rows(self):
+        from ttHcc_calib.qcd_reweighting import PTREL
+
+        keys = {"source_lfn": ["a", "a"], "source_entry": [7, 7], "jet_index": [1, 0]}
+        probes = pa.table(dict(keys, weight_before_sumgen=[4., -2.], hadronFlavour=[4, 4],
+                               nBHadrons=[0, 0], nCHadrons=[1, 1]))
+        extra = pa.table({**keys, PTREL: [0.5, 1.5]})
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp) / "probes" / "j0001.parquet"
+            side = Path(tmp) / "ptrel/parts" / parent.name
+            parent.parent.mkdir()
+            side.parent.mkdir(parents=True)
+            pq.write_table(probes, parent)
+            pq.write_table(extra, side)
+            h = hist.Hist.new.Int(0, 5, underflow=False, overflow=False).Reg(2, 0, 2).Weight()
+            out = {PTREL: {"Before": h}}
+            self.assertEqual(fill_qcd(parent, 2., {}, out), 2)
+            np.testing.assert_array_equal(h[FLAVORS.index("c"), :].values(), [2., -1.])
+            pq.write_table(extra.take([1, 0]), side)
+            with self.assertRaisesRegex(ValueError, "probe keys"):
+                fill_qcd(parent, 2., {}, out)
+            pq.write_table(probes.append_column(PTREL, extra[PTREL]), parent)
+            h.reset()
+            self.assertEqual(fill_qcd(parent, 2., {}, out), 2)
+            np.testing.assert_array_equal(h[FLAVORS.index("c"), :].variances(), [4., 1.])
+
     def test_signed_weights_flow_bins_and_exclusive_flavors(self):
         pt = np.array([-1., 0.5, 1., 3., 0.5, 0.5])
         position = np.array([0, 1, 1, 0, 1, 0])

@@ -12,6 +12,7 @@ GPART_FIELDS = tuple("globalParT3_" + name for name in (
     "withMassZvsQCD", "massCorrGeneric", "massCorrX2p",
 ))
 KINEMATICS = ("pt", "eta", "phi", "mass", "mass_raw", "msoftdrop", "msoftdrop_raw", "mreg_X2p", "tau21")
+FLAVORS = ("l", "c", "b", "cc", "bb")  # Numeric codes in the template probe table.
 TRUTH = ("hadronFlavour", "nBHadrons", "nCHadrons")
 SCORES = ("D0", "Dtqq", "BBvsCC")
 ROW_TYPE = np.dtype([

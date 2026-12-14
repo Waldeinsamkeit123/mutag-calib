@@ -27,7 +27,8 @@ def inclusive_groups(output, name, catalog):
     inclusive = {"cat": slice(loc("inclusive"), loc("inclusive") + 1)}
     for ds in catalog:
         sample = output["datasets_metadata"]["by_dataset"][ds]["sample"]
-        if not output["cutflow"]["presel"].get(ds, {}).get("nominal", 0):
+        # A sample can enter the denominator only after an AK8 shift.
+        if not any(output["cutflow"]["presel"].get(ds, {}).values()):
             continue
         if ds in source.get(sample, {}):
             parts = [sample]

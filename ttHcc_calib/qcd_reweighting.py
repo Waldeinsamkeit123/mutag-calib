@@ -16,11 +16,12 @@ from correctionlib import CorrectionSet
 
 from mutag_calib.configs.fatjet_base.custom.functions import flavor_mask
 
+from ttHcc_calib.batch.ptrel_hist import FIELD as PTREL, aligned_batches
 from ttHcc_calib.configs.reweighting import PT_PLOT_EDGES
 from ttHcc_calib.make_maps import CATALOG, check_annual_input, inclusive_groups
 from ttHcc_calib.processors.reweighting import d0_score
-from ttHcc_calib.processors.probe_table import TRUTH
-from ttHcc_calib.plot import FLAVORS, plot_stacks
+from ttHcc_calib.processors.probe_table import FLAVORS, TRUTH
+from ttHcc_calib.plot import plot_stacks
 
 FIELDS = ("pt", "eta", "tau21", "mreg_X2p", "msoftdrop", "msoftdrop_raw", "phi", "mass",
           "D0", "Dtqq", "BBvsCC", "globalParT3_Xbb", "globalParT3_Xcc",
@@ -38,9 +39,18 @@ def load_maps(folder):
     return maps
 
 
-def references(output, catalog):
+def inclusive_fields(output, base):
+    """New probes include pTrel directly. The 2024 gpart production has a separate supplement."""
+    name = "FatJetGood_" + PTREL
+    supplement = base / "ptrel/output_ptrel.coffea"
+    if name not in output["variables"] and supplement.is_file():
+        output["variables"][name] = load(str(supplement))["variables"][name]
+    return (*FIELDS, PTREL) if name in output["variables"] else FIELDS
+
+
+def references(output, catalog, fields):
     refs = {}
-    for field in FIELDS:
+    for field in fields:
         grouped = inclusive_groups(output, "FatJetGood_" + field, catalog)
         refs[field] = {}
         for group, datasets in grouped.items():
@@ -129,7 +139,7 @@ def plot_parent(manifest_path, *, pt_only=False):
     original = None if pt_only else load(str(base / "output_all.coffea"))
     before = parent_pt_input(manifest_path, manifest, original)
     variables = {} if pt_only else {"FatJetGood_" + field: original["variables"]["FatJetGood_" + field]
-                                    for field in FIELDS if field != "pt"}
+                                    for field in inclusive_fields(original, base) if field != "pt"}
     variables.update(before["variables"])
     plot_stacks(variables, before["datasets_metadata"], base / "plots")
 
@@ -154,7 +164,13 @@ def fill_qcd(path, norm, maps, qcd):
         columns.extend(("globalParT3_Xbb", "globalParT3_Xcc", "globalParT3_QCD"))
     columns.extend(i.name.removeprefix("FatJetGood_") for corr in maps.values() for i in corr.inputs[3:])
     columns = list(dict.fromkeys(columns))
-    for batch in pq.ParquetFile(path).iter_batches(columns=columns, batch_size=131072):
+    probes = pq.ParquetFile(path)
+    if PTREL in columns and PTREL not in probes.schema_arrow.names:
+        extra = path.parent.parent / "ptrel/parts" / path.name
+        batches = aligned_batches(probes, extra, [k for k in columns if k != PTREL])
+    else:
+        batches = probes.iter_batches(columns=columns, batch_size=131072)
+    for batch in batches:
         col = {k: batch.column(k).to_numpy() for k in columns}
         if "D0" in qcd:
             # The old table rounded D0 to float32; reproduce the original bin edges from the saved scores.
@@ -176,7 +192,7 @@ def fill_qcd(path, norm, maps, qcd):
     return rows
 
 
-def draw(field, data, total, folder):
+def draw(field, data, total, folder, *, title="2024 inclusive μ-tag probes"):
     axis = data.axes[0]
     edges, x = axis.edges, axis.centers
     y, error = data.values(), np.sqrt(data.variances())
@@ -189,7 +205,7 @@ def draw(field, data, total, folder):
         values = np.divide(y, h.values(), out=np.full(len(y), np.nan), where=h.values() > 0)
         ratio.stairs(values, edges, baseline=None, color=color, linestyle=ls)
     ratio.axhline(1, color="0.55", lw=0.8)
-    ax.set(ylabel="Probes / bin", title="2024 inclusive μ-tag probes")
+    ax.set(ylabel="Probes / bin", title=title)
     ax.legend(ncol=2, fontsize=9)
     ratio.set(xlabel=axis.label, ylabel="Data / total MC", xlim=(edges[0], edges[-1]))
     fig.savefig(folder / (field + ".png"), dpi=140)
@@ -226,7 +242,7 @@ def run(manifest_path, map_dir):
     maps = load_maps(map_dir)
     before = parent_pt_input(manifest_path, manifest, output)
     output["variables"]["FatJetGood_pt"] = before["variables"]["FatJetGood_pt"]
-    refs = references(output, catalog)
+    refs = references(output, catalog, inclusive_fields(output, base))
     flavor_axis = hist.axis.Integer(0, len(FLAVORS), name="truth_flavor", underflow=False, overflow=False)
     qcd_by_dataset = {}
     counts = {}
@@ -244,7 +260,7 @@ def run(manifest_path, map_dir):
     for ds, meta in output["datasets_metadata"]["by_dataset"].items():
         if meta["sample"] == "QCD_MuEnriched":
             assert counts[ds] == output["selection_cutflow"][ds]["x2p_window"]["jets"], ds
-    for field in FIELDS:
+    for field in refs:
         source = output["variables"]["FatJetGood_" + field]
         for i, flavor in enumerate(FLAVORS):
             for ds, h in source["QCD_MuEnriched__" + flavor].items():
@@ -254,7 +270,7 @@ def run(manifest_path, map_dir):
                     np.testing.assert_allclose(getattr(new, getter)(flow=True), getattr(old, getter)(flow=True),
                                                rtol=1e-7, atol=1e-8, err_msg=f"{ds}/{flavor}/{field}: {getter}")
     qcd = {field: {label: sum(ds[field][label][sum, :] for ds in qcd_by_dataset.values()) for label in COLORS}
-           for field in FIELDS}
+           for field in refs}
     for field, ref in refs.items():
         original, rebuilt = ref["QCD_MuEnriched"], qcd[field]["Before"]
         for getter in ("values", "variances"):
@@ -278,7 +294,7 @@ def run(manifest_path, map_dir):
             for label, h in total.items():
                 y = data.values()
                 writer.writerow((field, label, y.sum(), h.values().sum(), abs(y - h.values()).sum() / y.sum()))
-    print(f"{len(FIELDS)} plots and comparison.csv in {folder}", flush=True)
+    print(f"{len(refs)} plots and comparison.csv in {folder}", flush=True)
     for label, suffix in {"Before": "before", **MAPS}.items():
         dest = map_dir / "stacks" / suffix
         dest.mkdir(parents=True, exist_ok=True)

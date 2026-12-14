@@ -15,9 +15,22 @@ from pocket_coffea.lib.hist_manager import get_hist_axis_from_config
 from mutag_calib.configs.fatjet_base.custom.functions import flavor_mask
 from ttHcc_calib.batch.ptrel import FIELD, KEYS
 from ttHcc_calib.configs.reweighting import cfg
-from ttHcc_calib.processors.probe_table import TRUTH
+from ttHcc_calib.processors.probe_table import FLAVORS, TRUTH
 
 NAME = "FatJetGood_" + FIELD
+
+
+def aligned_batches(old, extra_file, columns):
+    """Attach the historical pTrel supplement only to its original probe rows."""
+    new = pq.ParquetFile(extra_file)
+    if old.num_row_groups != new.num_row_groups:
+        raise ValueError(f"{extra_file}: different number of row groups")
+    for i in range(old.num_row_groups):
+        probe = old.read_row_group(i, columns=[*KEYS, *columns])
+        extra = new.read_row_group(i)
+        if not probe.select(KEYS).equals(extra.select(KEYS)):
+            raise ValueError(f"{extra_file}: probe keys disagree in row group {i}")
+        yield probe.select(columns).append_column(FIELD, extra[FIELD])
 
 
 def build(original, partitions, output):
@@ -31,22 +44,15 @@ def build(original, partitions, output):
         by_sample[sample] = {ds: hist.Hist(*axes, storage=hist.storage.Weight()) for ds in datasets}
 
     for ds, probe_file, extra_file in partitions:
-        old, new = map(pq.ParquetFile, (probe_file, extra_file))
-        if old.num_row_groups != new.num_row_groups:
-            raise ValueError(f"{extra_file}: different number of row groups")
         sample = original["datasets_metadata"]["by_dataset"][ds]["sample"]
         mc = original["datasets_metadata"]["by_dataset"][ds]["isMC"] == "True"
-        for i in range(old.num_row_groups):
-            probe = old.read_row_group(i, columns=[*KEYS, "weight_before_sumgen", *TRUTH])
-            extra = new.read_row_group(i)
-            if not probe.select(KEYS).equals(extra.select(KEYS)):
-                raise ValueError(f"{extra_file}: probe keys disagree in row group {i}")
-            values = extra[FIELD].to_numpy()
+        for probe in aligned_batches(pq.ParquetFile(probe_file), extra_file, ["weight_before_sumgen", *TRUTH]):
+            values = probe[FIELD].to_numpy()
             weights = probe["weight_before_sumgen"].to_numpy()
             if mc:
                 weights = weights / original["sum_genweights"][ds]
                 truth = ak.Array({"FatJetGood": {k: probe[k].to_numpy() for k in TRUTH}})
-                for flavor in ("l", "c", "cc", "b", "bb"):
+                for flavor in FLAVORS:
                     mask = ak.to_numpy(flavor_mask(truth, {"flavor": flavor}))
                     by_sample[f"{sample}__{flavor}"][ds].fill("inclusive", "nominal", values[mask], weight=weights[mask])
             else:

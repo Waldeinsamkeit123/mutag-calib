@@ -46,6 +46,16 @@ class InclusiveMapsTest(unittest.TestCase):
         self.assertEqual(groups["QCD_MuEnriched"][qcd].sum().value, 6)
         self.assertEqual(groups["QCD_MuEnriched"][qcd].sum().variance, 20)
         self.assertEqual(groups["DATA_BTagMu"][data].sum().value, 13)
+        # Keep a dataset with zero nominal probes and a shifted event.
+        shift = "AK8PFPuppi_JERUp"
+        out["cutflow"]["presel"][top] = {"nominal": 0, shift: 1}
+        shifted = (Hist.new.StrCat(["inclusive"], name="cat").StrCat(["nominal", shift], name="variation")
+                   .Reg(1, 0, 1, name="pt").Weight())
+        shifted.fill(cat="inclusive", variation=shift, pt=.5, weight=3.)
+        h["TTbar"][top] = shifted
+        selected = inclusive_groups(out, "h", catalog)["VJets_top"][top]
+        self.assertEqual(selected[{"variation": "nominal"}].sum().value, 0.)
+        self.assertEqual(selected[{"variation": shift}].sum().value, 3.)
         del out["cutflow"]["initial"][top]
         with self.assertRaisesRegex(ValueError, top):
             check_annual_input(out, catalog)

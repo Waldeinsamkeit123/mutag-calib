@@ -27,9 +27,14 @@ class ProbeSelectionTest(unittest.TestCase):
     def test_run3_map_and_display_binning(self):
         from mutag_calib.configs.pt_reweighting.ptreweighting_run3 import variables as official
         from pocket_coffea.lib.hist_manager import get_hist_axis_from_config
+        from ttHcc_calib.configs.templates import make_config
 
-        for suffix in ("pt", "pt_eta", "pt_eta_tau21", "pt_eta_tau21_bintau05", "ptrel_leadmuon"):
+        second = make_config()
+        for suffix in ("phi", "mass", "pt", "pt_eta", "pt_eta_tau21", "pt_eta_tau21_bintau05",
+                       "tau21", "msoftdrop_raw", "ptrel_leadmuon"):
             name = "FatJetGood_" + suffix
+            self.assertIsNot(cfg.variables[name], official[name])
+            self.assertIsNot(cfg.variables[name], second.variables[name])
             ours = cfg.variables[name].axes
             upstream = official[name].axes
             self.assertEqual([a.name for a in ours], [a.name for a in upstream])
@@ -38,6 +43,11 @@ class ProbeSelectionTest(unittest.TestCase):
                 self.assertIs(type(a), type(b))
                 np.testing.assert_array_equal(a.edges, b.edges)
                 self.assertEqual(a.traits, b.traits)
+                if suffix.startswith("pt_eta") and current.field != "pos":
+                    field = "tau21_fine" if suffix.endswith("bintau05") and current.field == "tau21" else current.field
+                    np.testing.assert_array_equal(a.edges, cfg.parameters.ttHcc.binning[field])
+        self.assertNotEqual(cfg.variables["FatJetGood_pt_eta"].only_categories, ["inclusive"])
+        self.assertEqual(second.variables["FatJetGood_pt_eta"].only_categories, ["inclusive"])
 
     def test_d0_does_not_depend_on_the_top_score(self):
         jets = ak.zip({"globalParT3_Xbb": [[0.25, 0.0]],

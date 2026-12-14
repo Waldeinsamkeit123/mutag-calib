@@ -28,20 +28,23 @@ def component_histograms(output, name, catalog):
     return {key: sum(hists) for key, hists in processes.items()}, by_dataset
 
 
+def variation_parts(shape):
+    return {v["key"]: [p["value"] for p in v["value"]["content"]] for v in shape["value"]["content"]}
+
+
 def variation_nodes(payload):
-    categories = payload["corrections"][0]["data"]["content"][0]["value"]
-    entries = categories["content"][0]["value"]["content"]
-    return {entry["key"]: [p["value"] for p in entry["value"]["content"]] for entry in entries}
+    shapes = payload["corrections"][0]["data"]["content"][0]["value"]["content"]
+    return variation_parts(next(entry for entry in shapes if entry["key"] == "nominal"))
 
 
 def contents(nodes):
     return np.stack([np.array(n["content"]).reshape(tuple(len(e)-1 for e in n["edges"])) for n in nodes])
 
 
-def adjacent_groups(negative, sub, vsub, qcd, vqcd):
+def adjacent_groups(negative, sub, vsub, qcd, vqcd, reserved=()):
     """Find short nonoverlapping strips at fixed position and tau21 in the populated direction."""
     remaining = set(map(tuple, np.argwhere(negative)))
-    used = set()
+    used = set(reserved)
     groups = []
     while remaining:
         choices = []
@@ -75,6 +78,17 @@ def csv_table(path, rows):
         writer.writerows(rows)
 
 
+def update_group(arrays, ix, weight, sigma):
+    for key, delta in (("nominal", 0), ("statUp", sigma), ("statDown", -sigma)):
+        arrays[key][ix] = weight + delta
+
+
+def store_contents(nodes, arrays):
+    for key, parts in nodes.items():
+        for pos, node in enumerate(parts):
+            node["content"] = arrays[key][pos].ravel().tolist()
+
+
 def candidate(payload, sub, vsub, qcd, vqcd, folder):
     nodes = variation_nodes(payload)
     arrays = {key: contents(parts) for key, parts in nodes.items()}
@@ -96,12 +110,9 @@ def candidate(payload, sub, vsub, qcd, vqcd, folder):
             rows.append(dict(group_id=group_id, **ranges, original_weight=arrays["nominal"][idx],
                              group_sub=num, group_sub_sumw2=varnum, group_qcd=den, group_qcd_sumw2=varden,
                              group_weight=weight, group_sigma=sigma, within_group_covariance=variance))
-        for key, delta in (("nominal", 0), ("statUp", sigma), ("statDown", -sigma)):
-            arrays[key][ix] = weight + delta
+        update_group(arrays, ix, weight, sigma)
         np.testing.assert_allclose((arrays["nominal"][ix] * qcd[ix]).sum(), num)
-    for key, parts in nodes.items():
-        for idx, node in enumerate(parts):
-            node["content"] = arrays[key][idx].ravel().tolist()
+    store_contents(nodes, arrays)
     desc = "Standard 3D adjacent-bin validation candidate. Members of each group share one statistical nuisance."
     payload["description"] = payload["corrections"][0]["description"] = desc
     result = folder / "FatJetGood_pt_eta_tau21_2024_adjacent_reweighting.json"
