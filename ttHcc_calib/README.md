@@ -4,9 +4,11 @@
 
 在 lxplus 从 `/eos/user/h/hanw/Fatjet_Calib/mutag-calib` 运行。分析代码在 `ttHcc_calib/`，官方包 [mutag_calib](../mutag_calib/) 保持只读。本文对照的上游版本为 `b3875cb`。
 
+想先理解 μ-tag 拟合，可从 [官方方法的 Dtqq 三分区示例](FITTING.md#官方方法的-dtqq-三分区示例) 开始。它只用可见 SV 质量，固定各 flavor 组的名义总产额，另有同输入的两区对照。
+
 ## 完整校准流程
 
-**当前做到第 2 步。** 2024 D_tqq 第二遍 nominal 已合并。查作业、合并 JES/JER 和画图见 [第二遍操作指南](SECOND_PASS.md)。已经看过区域图，可以直接看[第二遍计数示例](#为什么还需要拟合)和[哪些工作需要重读 NanoAOD](#下一步需要重读-nanoaod-吗)。第 3–6 步是后续分析方案，目前 ttHcc 没有可直接运行的三分区制卡、拟合或 SF 发布入口。
+**Step 3** 只维护 [official3 拟合](FITTING.md)。[第二遍](SECOND_PASS.md) 保留五类 truth 和无 SV 等诊断计数。拟合使用可见 SV 质量和三组 flavor，测量的是 C = c + cc 与 B = b + bb 在控制样本中的区域 SF。[从计数理解拟合](#为什么还需要拟合)。
 
 | 步骤 | 处理什么 | 交给下一步的结果 |
 |---|---|---|
@@ -53,6 +55,8 @@
 | `validate MANIFEST MAP_DIR` | 全年生产直方图、三张 map、原闭合 CSV 和冻结 probes | `validation/` 下的分箱、负权重、边界、tagger 与参考分数检查 |
 | `map-shapes FIRSTPASS CAMPAIGN` | 第一遍 nominal 目录与已推导 map 的 JES/JER 目录 | `CAMPAIGN/plots/` 下每套变化的 pT、η、τ₂₁ 闭合图、二维投影和比较表 |
 | `templates INPUT.coffea [--shapes MC.coffea] [--output DIR]` | 第二遍已合并的 nominal 模板，可选独立 JES/JER 模板 | 分区图、SV × τ₂₁、变化对照、效率表和图索引 |
+| `flavors BASE [--only 阶段名 ...]` | 第一遍和第二遍直方图与 probe 缓存 | `BASE/flavor_plots/index.html` 可按变量、区域或阶段检索，独立 PNG 和 PDF 的相对路径见 `plots_index.csv` |
+| `official3 FIT_DIR` | [三分区拟合](FITTING.md) 的 `results.json` | `FIT_DIR/plots` 下的 prefit、postfit 和 charm SF 对照，含 JES/JER 的版本另有按拟合分箱的变化图 |
 
 | 分析内容 | 使用的实现 | ttHcc 的选择 |
 |---|---|---|
@@ -63,6 +67,20 @@
 | 第二遍填图 | [官方 mutagAnalysisProcessor.fill_histograms](../mutag_calib/workflows/mutag_processor.py) 将各直方图的权重传入 PocketCoffea，名义图用上游 `sum_histograms` 按年份、样本和类别求和 | 按 probe 计算 QCD 因子。单独处理无权重的 JES/JER 计数和只覆盖部分 dataset 的 PS 变化 |
 | 运动学权重 | 官方 `pt_reweighting` 推导 map；分区图与闭合图共用一次 nominal 权重计算函数 | 从数据扣除本批次全部非 QCD 背景，比较 2D 与两种 3D 分箱 |
 | 触发与对象参数 | [2024 配置](configs/2024.json) 给出上游 object preselection、Run-3 trigger 和 prescale 文件路径 | 保留 Tight Lepton Veto ID、Pepper AK8 校准、X2p 窗、固定候选及 V6 分区 |
+
+### 单独查看五类和三组堆叠
+
+2024 年的[单图索引](/eos/user/h/hanw/ttHcc/mutag_data/2024/Dtqq_2024/flavor_plots/index.html)每行对应一种分布，支持搜索如 `Rcc tau030 mreg_X2p`。各阶段的 `by_five_flavor/` 保存 l、c、cc、b、bb，`by_flavor/` 保存 l、c+cc、b+bb。两者的子路径相同。例图在 `templates/by_five_flavor/inclusive/all_tau/muon_pt.png`。Data/MC 统一显示 0.5–1.5，三角标记超出范围的点。
+
+```bash
+cd /eos/user/h/hanw/Fatjet_Calib/mutag-calib
+BASE=/eos/user/h/hanw/ttHcc/mutag_data/2024/Dtqq_2024
+ttHcc_calib/run_python.sh -m ttHcc_calib.plot flavors "$BASE" --only templates
+```
+
+省略 `--only templates` 重画全部五部分。可选 `first_pass`（含重加权前后）、`map_shapes`（第一遍 JES/JER）、`validation`、`tagger` 和 `templates`。命令重写指定输出中的同名文件。用 `--output DIR` 可以另存一份。若新目录缺少 `tagger/five_flavor.coffea`，选中 `tagger` 时会从已保存的 MC probes 补填一次，逐 bin 对照旧三组产额和方差。可先从原输出复制此缓存。
+
+[绘图代码](flavor_plots.py)只读取现有分析输入。对同一份预测，三组和五类合计的 MC 产额与统计方差保持一致。拟合图由 `plot official3` 单独生成，分组与制卡一致。
 
 ## 第一遍的选择顺序
 
@@ -332,7 +350,7 @@ probe 键补读 NanoAOD，选取官方匹配的首个非孤立 μ，按包含 μ
 
 - **看区域占比时**，数据中 `115,949 / 1,163,397 = 9.97%` 的有效 probes 进入 Rcc，混合 MC 中为 9.56%。两者之比约 1.043，受各 flavor 丰度和标记效率共同影响。
 - **计算 MC 纯度时**，Rcc 中 truth 为双 c 的加权产额是 75,532.46，除以该区总 MC 产额 111,211.86，得到 `P(cc | Rcc) = 67.92%`。
-- **计算 MC 效率时**，同一个分子除以三个区域中全部双 c 的 297,131.33，得到 `P(Rcc | cc) = 25.42%`。要计算双 c 的 Rcc SF，还缺数据中对应的条件概率，须从联合拟合获得。
+- **计算 MC 效率时**，同一个分子除以三个区域中全部双 c 的 297,131.33，得到 `P(Rcc | cc) = 25.42%`。这个数值只说明第二遍的 truth 计数。下面的拟合合并 c 和 cc，并且只取可见 SV，无法单独提取双 c 的 SF。
 
 可直接读两份 CSV 复查。第一张只选 `all / both / integrated`，避免把明细和小计加两次。第二张已对位置和 pT 积分。表中的数据没有非法 SV 项。
 
@@ -348,66 +366,13 @@ awk -F, 'NR==1 || ($1=="DATA_BTagMu" && $3=="tau030" && $4=="nominal" &&
 
 ## 制作拟合输入
 
-### 第 3 步先用 nominal 决定哪些量能测
-
-建议先选一个统计充足的 pT 区间，固定 τ₂₁ < 0.30，在同一套选择下比较 Rcc、Rbb、RF。先看 `plots_local/template_statistics.md`、`probe_moments.csv`、`sv_status.csv`，再读 `output_all.coffea` 中的模板。图上 Data/MC 的 0.5–1.5 范围只影响显示。制卡要读原始加权内容和方差。
-
-1. **固定效率分母。** 每个 pT 和位置选择下，`Rcc + Rbb + RF` 等于有效分母，加上 tagger `invalid` 回到 inclusive。cc fail 是 Rbb + RF，bb fail 是 Rcc + RF。只将三个互斥区域输入似然。两套 pass/fail 有重叠，重复加入会把同一批数据算两次。
-2. **投影拟合变量。** 从 `FatJetGood_logsumcorrSVmass_tau21` 的各区域按[实际轴边界](configs/templates_2024.json)选出 τ₂₁ < 0.30，再沿 τ₂₁ 求和得到一维形状。与已存的 `Rcc_tau030` 等类别交叉检查。拟合量是匹配 SV 的修正四动量相加后所得不变质量的自然对数 `ln(mSV/GeV)`，原始 42 个 bin。`all_tau` 检查要包含 τ₂₁ 上溢，特别是 τ₁ ≤ 0 的 probes。不要同时拟合 `all_tau` 和它的子集 `tau030`。
-3. **决定怎样处理无 SV 的 jet。** 对数据、每个 flavor 和每个变化，核对可见、无 SV、有限下溢、有限上溢、非法 SV 的和与分区总量。分别用 `FatJetGood_probe_count` 核对原始数，用 `FatJetGood_probe_stats` 核对 Σw、Σw²。tagger 无效和 SV 无效要分开记。Rcc 数据中有 23.4% 无 SV，Rbb 只有 1.7%。只取图中的可见区间，会把效率改为有可见 SV 条件下的效率。
-4. **决定分箱和 flavor 分组。** 从原始 pT 分箱 [300,350)、[350,425)、[425,∞) GeV 和 `pos=0,1` 起步，入选仍要求 pT > 300 GeV。逐格看 Σw、Σw²、`N_eff = (Σw)² / Σw²`、负权重和零支持。低统计时试合并相邻 SV bin，同一个通道里的 data、各 MC 和上下变化共用边界，保存合并前后积分与方差。不能静默将负 bin 置零。若合并位置或 pT，只使用合并结果或互斥子区中的一套。
-5. **检查能否分出双 c。** 对照 `l, c, cc, b, bb` 五类与上游常用的 `l, c+cc, b+bb` 三组。用模板相似度、模拟拟合误差和参数相关性判断。若只能约束 `c+cc`，结果就标成合并组。要单报双 c 效率，须证明能把单 c 分开，或独立验证用于区分两者的约束。
-
-**先明确无 SV 的统计处理，再导出卡。** 一种方案是为无 SV 增设独立计数 bin，并明确其他非可见状态的归属。另一种是只拟合可见形状，同时记录每个 flavor 和区域的可见比例 `a(f,r)`，用 `N_visible(f,r) = N_full(f,r) × a(f,r)` 联系完整分母，评估接受度及其不确定度。若接受度无法约束，只能报告可见子集的效率。当前方案尚未冻结。
-
-### 构造 ROOT 模板和 datacard
-
-每个通道对应一组互斥的区域、pT 和位置选择。ROOT 中放观测 `data_obs`、每个拟合成分的中心模板以及具有相同边界的 `Up/Down` 模板。保留 dataset、物理过程和 truth flavor 的对应表，先按过程构造变化，再组合到拟合成分。datacard 指明通道、成分、预期产额及共用的 nuisance 参数，物理模型定义各区产额的联系。导出后逐项回读，对照 Coffea 的产额和方差。[Combine 形状卡](https://cms-analysis.github.io/HiggsAnalysis-CombinedLimit/latest/part2/settinguptheanalysis/) · [物理模型](https://cms-analysis.github.io/HiggsAnalysis-CombinedLimit/latest/part2/physicsmodels/)
-
-上游 [create_datacards.py](../mutag_calib/scripts/create_datacards.py) 的 τ₂₁ 投影、相邻分箱合并和形状导出可作参考。[单 WP 模型](../mutag_calib/utils/stat/datacard_mutag.py) 围绕 b 的 pass/fail 建模，[多 WP 脚本](../mutag_calib/scripts/create_datacards_simultaneousWP.py) 则把嵌套工作点拆成互斥分数段。ttHcc 的 Rcc 与 Rbb 是并列区域，需要在 `ttHcc_calib/` 内适配轴名、过程分组和三区域概率模型。直接套用上游 HHbbbb 的制卡命令会改变测量含义。
+[official_cards.py](fit/official_cards.py) 从第二遍 nominal 的 `output_all.coffea` 读取已含 QCD 权重的模板。合并两个候选位置，按 300–350、350–425、≥425 GeV 独立制卡。名义选择为 τ₂₁ < 0.30，取 ln(mSV / GeV) 在 [−2.4, 6) 内的 probes。无 SV 和有限质量流出范围的计数只用于核对分母。
 
 ## 三分区联合拟合
 
-### 第 4 步把总量和区域概率分开
+在每个 pT 区间，沿用上游 μ-tag 的可见 SV 模板和总量约束，把两个互斥标签区 Rcc 和 Rbb 同时放入拟合。每个重味组 C、B 各有两个 SF。Rcc 和 Rbb 的增减由 RF 补偿，保持该组的名义总产额。轻味 SF 固定为 1。
 
-沿用[三分区设计](joint_fit_design.md)。在一个固定的运动学分组中，对每个 flavor 或合并组 `f`，用 `ν(f)` 表示有效分母中的总产额，用 `p(f,r)` 表示进入区域 `r` 的概率。令 `h(f,r,i)` 为该成分在区域内第 `i` 个 SV bin 的比例。若所有 SV 状态都进入模型，各区内的 `h` 之和为 1。
-
-```text
-p(f,Rcc) + p(f,Rbb) + p(f,RF) = 1
-N(f,r) = ν(f) × p(f,r)
-λ(r,i) = Σ_f N(f,r) × h(f,r,i)
-```
-
-拟合将每个 bin 的预测 `λ` 与数据比较。总量变化允许某个 flavor 整体增加或减少，概率变化描述同一 flavor 在三区域间的迁移。描述每组的概率只需两个独立的迁移参数，例如用 `softmax(a_cc, a_bb, 0)` 得到三个非负概率。只拟合可见 bin 时，使用上节的 `N_visible` 和可见区内归一化的形状。不要在 ROOT 积分和模型中重复乘区域效率。
-
-用完全相同的选择和分母计算 `p_MC(f,r) = Σw_MC(f,r) / Σw_MC(f,有效)`。拟合给出数据中的 `p_fit(f,r)` 后，才能在有 MC 支持的 bin 内计算
-
-```text
-SF(f,r)       = p_fit(f,r) / p_MC(f,r)
-SF_ccpass(f)  = SF(f,Rcc)
-SF_ccfail(f)  = [1 − p_fit(f,Rcc)] / [1 − p_MC(f,Rcc)]
-Σ_r p_MC(f,r) × SF(f,r) = 1
-```
-
-最后一行检验纯迁移是否守恒。若分析区分 Rbb 与 RF，要保留各自的 SF 和相关性。合并 fail 权重只适用于合并后的 fail 预测。`ν(f)` 的拟合修正也要与效率 SF 分开报告。
-
-### 拟合前要明确的系统学
-
-| 来源 | 现在有什么 | 制卡与验证要做什么 |
-|---|---|---|
-| AK8 JES/JER | 独立第二遍 MC 的四个变化，使用各自的 map | 全部合并并核对覆盖后，在所有受影响的区域和成分中关联同一来源，保留形状和区域迁移 |
-| pileup、ISR/FSR | pileup 权重变化。当前 ISR/FSR 只覆盖 `ttto4q_2024` 和 `dyto2mu_2jets_bin_mll_50_2024` | 按 `variation_stored` 核实范围。未启用的 dataset 沿用 nominal，应有却缺失的变化要查清 |
-| QCD map | 原始、相邻合并、细分方案及统计上下移 | 替代方案分别重拟合。共享合并组同步变化，`map_group = -1` 的 QCD 格按自己的 `map_cell` 区分。整张图一起 `qcd_statUp/Down` 只用于诊断 |
-| 有限统计 | Σw²、nominal probe 事件键与 map 归属 | 评估[模板 MC 统计](https://cms-analysis.github.io/HiggsAnalysis-CombinedLimit/latest/part2/bin-wise-stats/)。同一事件的两个 probes 一起重抽样，重算 map 并重拟合，检验同源数据及 MC 的相关性，避免重复计入同一统计误差 |
-| τ₂₁ 依赖 | 精确的 0.15、0.30 边界和全范围 | 以 < 0.30 为起点，用 < 0.15 和全范围做替代拟合，或将归一到中心产额的形状变化放进似然。两种方法择一 |
-| SV 形状残差 | 上游另做拟合变量的 Data/MC 重加权 | 在相同选择下从三区域之和得到一套公共 SV 形状修正，再分区重拟合比较 SF。逐区单独调到数据会消掉要测的差异。它与第一遍的 QCD 运动学 map 用途不同 |
-| 其他来源 | [输入覆盖](#2024-输入)及[第二遍的变化范围](SECOND_PASS.md) | 单独核实有效曝光、背景成分和截面。替代 QCD 生成器、JMS/JMR、X2p 响应与信号模型需要额外评估，JES/JER 文件不包含这些来源 |
-
-### 从模拟闭合到数据拟合
-
-1. **先跑最小模型。** 用一个 pT 区间、三区域的中心 MC 期望构造 Asimov 数据。检查输入的各 flavor 产额和区域概率能否回收，中心闭合时 SF 应为 1。再注入已知的双 c 迁移，验证结果能随之改变。固定轻味、约束 charm 或合并 flavor 都要给出依据。
-2. **验证误差。** 用伪实验检查偏差、pull 宽度和区间覆盖。比较三组与五类方案，检查单 c 与双 c、单 b 与双 b 的相关性和似然扫描。若参数不可辨认，回到第 3 步调整分组或分箱。[Combine Asimov 与伪实验](https://cms-analysis.github.io/HiggsAnalysis-CombinedLimit/latest/part3/runningthetool/)
-3. **再拟合真实数据。** 冻结通道、分组、输入和系统学后，检查收敛、协方差、参数边界、nuisance pulls、拟合前后三区域的产额与形状及拟合优度。保存 workspace、拟合结果、分 pT 的效率和 SF、完整协方差以及替代拟合的差异。[FitDiagnostics](https://cms-analysis.github.io/HiggsAnalysis-CombinedLimit/latest/part3/nonstandard/)
+[操作说明、报告和结果](FITTING.md) 包含同一方法下的名义结果、公共 SV 质量重加权对照和中间 pT 的上游 pass/fail 检查。首尾两个区间的 B→Rcc 触及参数上限，结果仅供诊断。
 
 ## 从控制样本到信号
 
@@ -428,7 +393,7 @@ SF_ccfail(f)  = [1 − p_fit(f,Rcc)] / [1 − p_MC(f,Rcc)]
 
 | 任务 | 最小输入 |
 |---|---|
-| 现在先做单个 pT 区间的 nominal 模板核对、试分箱和 Asimov 模型 | 已合并的第二遍 nominal、统计表及现有 [联合拟合设计](joint_fit_design.md)。需要开发模型，无需重跑前两遍 |
-| 加入已生产的 JES/JER 变化 | 等第二遍 MC 补充通过完整性检查并合并，再与 nominal 配对。无需重跑 nominal |
+| 重现 nominal 拟合、替代研究与图 | [制卡](FITTING.md) 使用第二遍 nominal 和独立的 JES/JER MC 补充，重画图只需 `results.json` |
+| 加入已生产的 JES/JER 变化 | 第二遍 MC 补充已合并。[official3 制卡](FITTING.md#第二遍-jesjer-怎样进入拟合) 和[第二遍画图](SECOND_PASS.md#第二遍-jesjer-的重提和合并) 均用 `--shapes` 指定该文件 |
 | 研究保存轴上的其他 τ₂₁ 切点、pT 合并或 flavor 分组 | 直接投影已有直方图，检查所需边界和 SV 状态是否保留。nominal 可用关联表补查 |
 | 放宽 μ-tag 或 X2p 质量窗、加入未保存的对象变化、研究无 μ-tag 的信号效率 | 被筛掉的 jet 无法从模板恢复。需针对缺少的样本或变化重新处理相应输入 |

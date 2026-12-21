@@ -24,11 +24,17 @@ class TemplateTest(unittest.TestCase):
         with patch.object(plotter, "save") as save:
             for region, h in (("Rcc", mc), ("RF", data)):
                 plotter.controls({DATA: data, "QCD_MuEnriched__bb": h}, SV, region, "all_tau", Path(SV))
-                for ax in save.call_args.args[0].axes[3:]:
+                self.assertEqual(save.call_count, 6)
+                self.assertEqual(len({call.args[1] for call in save.call_args_list}), 6)
+                for call in save.call_args_list:
+                    self.assertEqual(len(call.args[0].axes), 2)
+                    self.assertEqual(len(call.args[5]), 1)
+                    ax = call.args[0].axes[1]
                     self.assertEqual(ax.get_ylim(), (.5, 1.5))
                     np.testing.assert_allclose(ax.get_yticks(), [.5, 1., 1.5])
                     markers = {line.get_marker() for line in ax.lines} & {"v", "^"}
                     self.assertEqual(markers, {"v", "^"} if region == "Rcc" else set())
+                save.reset_mock()
             grid = Hist.new.Reg(2, -2.4, -2, name=SV).Reg(1, 0, 1, name="tau21").Weight()
             grid.fill([-2.3], [.2])
             plotter.heatmap({DATA: grid, "MC": grid}, SV, "Rcc", "all_tau", Path(SV))
@@ -100,6 +106,37 @@ class TemplateTest(unittest.TestCase):
         shifted[key]["w_2024"] = make(["nominal", *SHAPE_LABELS[:-1]])
         with self.assertRaisesRegex(ValueError, SHAPE_LABELS[-1]):
             check_shape_histograms(shifted)
+
+    def test_card_jet_variations_use_shifted_mc_only(self):
+        from unittest.mock import patch
+        from ttHcc_calib.fit import official_cards as cards
+        from ttHcc_calib.processors.templates import SV_TEMPLATE
+
+        key = "VJets__cc"
+
+        def sample(weights):
+            h = (Hist.new.StrCat(["RF", "Rbb", "Rcc"], name="cat")
+                 .StrCat(list(weights), name="variation").Int(0, 2, name="pos")
+                 .Var([300, 350, 425, 2500], name="template_pt").Reg(1, -1, 1, name=cards.SV)
+                 .Var(sorted({0., *cards.up.TAU21_VALUES, 1.}), name="tau21").Weight())
+            for variation, weight in weights.items():
+                h.fill("Rcc", variation, [0, 1], 380., 0., .1, weight=[weight, 2.])
+            return dict(variables={SV_TEMPLATE: {key: {"dy": h}}}, cutflow={"initial": {"dy": 42}},
+                        datasets_metadata={"by_dataset": {"dy": {"isMC": True}},
+                                           "by_datataking_period": {"2024": {}}})
+
+        nominal = sample({"nominal": 3., "pileupUp": 4., "pileupDown": 2.})
+        shifts = dict(zip(reversed(SHAPE_LABELS), [7., 6., 5., 4.]))
+        shifted = sample({"nominal": 99., **shifts})
+        with patch.object(cards, "load", side_effect=[nominal, shifted]), patch.object(cards.up, "categorize_samples"):
+            projected, *_ = cards.project("nominal", "shifted")
+        h = projected[350][key]["dy"]
+        for name, weight in {"nominal": 3., "sf_partonshower_isrUp": 3., "pileupUp": 4., **shifts}.items():
+            for region in ("Rcc", "dt-pass"):
+                result = h[{"cat": region, "variation": name}].sum()
+                self.assertEqual(result.value, weight + 2.)
+                self.assertEqual(result.variance, weight**2 + 4.)
+        self.assertEqual(h[{"cat": "dt-fail"}].sum().value, 0.)
 
     def test_signed_efficiency_ignores_invalid_and_inclusive(self):
         cats = ["inclusive", "Rcc", "Rbb", "RF", "invalid"]

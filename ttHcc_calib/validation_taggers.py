@@ -76,23 +76,29 @@ class TaggerStudy:
              str(folder / "score_histograms.coffea"))
         self.render()
 
+    def projections(self, plots_only=False):
+        for tau_only in (False, True):
+            for score in SCORES:
+                for field, key, indices, draw in self.views(score):
+                    if plots_only and not draw:
+                        continue
+                    h = self.hists[score, field]
+                    h = h[:, :, 1] if tau_only else h.sum(axis=2)
+                    h = np.take(h, indices, axis=2).sum(axis=2)[:, :, :-1]
+                    yield tau_only, score, key, h, draw
+
     def render(self):
         study = self.dest / "tagger_study"
         reference = self.dest / "reference_comparison"
         reference.mkdir(parents=True, exist_ok=True)
         rows, plots = [], []
-        for tau_only in (False, True):
+        for tau_only, score, key, h, draw in self.projections():
             selection = "tau030" if tau_only else "inclusive"
-            for score in SCORES:
-                for field, key, indices, draw in self.views(score):
-                    h = self.hists[score, field]
-                    h = h[:, :, 1] if tau_only else h.sum(axis=2)
-                    h = np.take(h, indices, axis=2).sum(axis=2)[:, :, :-1]
-                    base = (reference if key == "common_valid" else study) / f"{score}_{key}_{selection}"
-                    if draw:
-                        plots.append((score, key, tau_only, h, base))
-                    for label, start in (("Before", 6), ("3D", 11)):
-                        rows.extend(metrics(score, selection, key, label, h[0], h[1:6], h[start:start+5]))
+            base = (reference if key == "common_valid" else study) / f"{score}_{key}_{selection}"
+            if draw:
+                plots.append((score, key, tau_only, h, base))
+            for label, start in (("Before", 6), ("3D", 11)):
+                rows.extend(metrics(score, selection, key, label, h[0], h[1:6], h[start:start+5]))
         with (study / "score_metrics.csv").open("w", newline="") as out:
             writer = csv.DictWriter(out, fieldnames=rows[0])
             writer.writeheader()
@@ -121,7 +127,7 @@ class TaggerStudy:
             for i, name in enumerate(names):
                 yield field, f"{field}_{name}", [i], False
 
-    def draw(self, score, key, tau_only, h, base):
+    def description(self, score, key, tau_only):
         dt, bb, tau = (self.wp[k] for k in ("dtqq_wp", "bb_vs_cc_wp", "tau21_wp"))
         conditions = {
             "common_valid": "All three scores valid",
@@ -138,6 +144,10 @@ class TaggerStudy:
         marks = {"Dtqq": [dt], "BBvsCC": [bb], "Xbb_vs_QCDTopW": REFERENCE_WPS}[score]
         xlabel = {"Dtqq": r"$D_{tqq}$", "BBvsCC": "BBvsCC",
                   "Xbb_vs_QCDTopW": r"GloParT3 $X_{bb}$ vs QCD+top+$W$"}[score]
+        return cut, marks, xlabel
+
+    def draw(self, score, key, tau_only, h, base):
+        cut, marks, xlabel = self.description(score, key, tau_only)
         fig, panels = plt.subplots(2, 2, figsize=(12, 6.5), sharex=True, sharey="row", layout="constrained",
                                    gridspec_kw={"height_ratios": [3.4, 1]})
         positives = []

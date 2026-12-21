@@ -9,6 +9,21 @@ from ttHcc_calib.plot import draw_flavor_stack
 
 
 class FlavorStackTest(unittest.TestCase):
+    def test_saved_flavor_names_determine_both_stack_orders(self):
+        from ttHcc_calib.flavor_plots import from_arrays
+        from ttHcc_calib.template_plots import stack_views
+
+        flavors = ("l", "c", "b", "cc", "bb")
+        values = np.array([[100.], [9.], [2.], [4.], [-1.], [3.]])
+        hists = from_arrays([0., 1.], "test", flavors, values, values**2)
+        stacks = stack_views(hists)
+        truth = {name: pair for name, _, pair in stacks["flavor5"]}
+        grouped = {name: pair for name, _, pair in stacks["flavor3"]}
+        self.assertEqual(list(truth), ["l", "c", "cc", "b", "bb"])
+        np.testing.assert_array_equal(grouped["light"], truth["l"])
+        np.testing.assert_array_equal(grouped["c + cc"], [[1.], [5.]])
+        np.testing.assert_array_equal(grouped["b + bb"], [[7.], [25.]])
+
     def test_signed_mc_sum_variance_and_undefined_ratios(self):
         fig, (ax, ratio_ax) = plt.subplots(2)
         self.addCleanup(plt.close, fig)

@@ -24,6 +24,8 @@ PREFIX, DATA = "FatJetGood_", "DATA_BTagMu"
 PROCESS_COLORS = dict(zip(PROCESSES, ("#5975A4", "#E17C05", "#549E8C", "#C85200", "#8064A2")))
 THREE_COLORS = {"light": "#bd1f01", "c": "#ffa90e", "b": "#3f90da"}
 VIEW_TITLES = {"process": "MC process", "flavor5": "Five truth flavors", "flavor3": "Three truth groups"}
+VIEW_DIRS = {"process": "by_process", "flavor5": "by_five_flavor", "flavor3": "by_flavor"}
+FLAVOR_VIEWS = ("flavor5", "flavor3")
 SCORES = ("Dtqq", "BBvsCC", "D0", "globalParT3_XbbVsQCDTopW")
 RATIO_RANGE = (.5, 1.5)
 SV = "logsumcorrSVmass"
@@ -49,6 +51,19 @@ def write_csv(path, rows):
 def nominal_keys(source):
     """Select each exclusive flavor of nominal MC once and include BTagMu data."""
     return [key for key in source if key == DATA or ("__" in key and key.split("__", 1)[0] in PROCESSES)]
+
+
+def shape_templates(output, shape_output):
+    """Require the same MC coverage and all four variations for plotting and fitting."""
+    nominal_metadata = output["datasets_metadata"]["by_dataset"]
+    nominal_events = {ds: count for ds, count in output["cutflow"]["initial"].items()
+                      if nominal_metadata[ds]["isMC"] in (True, "True")}
+    shape_events = shape_output["cutflow"]["initial"]
+    if nominal_events != shape_events:
+        raise ValueError("The JES/JER templates must cover the same nominal MC datasets and event counts")
+    shape_source = shape_output["variables"][PREFIX + TEMPLATE]
+    check_shape_histograms(shape_source)
+    return shape_source
 
 
 def flavor_of(key):
@@ -103,6 +118,25 @@ def make_title(region, selection, detail=""):
     return text if not detail else text + " · " + detail
 
 
+def single_panel(label, title, view):
+    fig, (ax, ratio) = plt.subplots(2, 1, figsize=(6.2, 6.2), sharex=True,
+                                    gridspec_kw={"height_ratios": [3.2, 1]})
+    fig.subplots_adjust(left=.18, right=.965, bottom=.135, top=.845, hspace=.08)
+    fig.suptitle(f"CMS Work in progress · 2024 (13.6 TeV) · {label}\n{title}", fontsize=10.5)
+    ax.set_title(VIEW_TITLES[view], fontsize=12)
+    return fig, ax, ratio
+
+
+def ratio_limits(ratio, centers, counts, total):
+    low, high = RATIO_RANGE
+    ratio.axhline(1, color=".55", lw=.8)
+    ratio.set(ylabel="Data / MC", ylim=RATIO_RANGE, yticks=(low, 1, high))
+    for edge, outside, marker in ((low, counts < low * total, "v"), (high, counts > high * total, "^")):
+        mask = (total > 0) & outside
+        if mask.any():
+            ratio.plot(centers[mask], np.full(mask.sum(), edge), marker, color="black", ms=4, clip_on=False)
+
+
 class TemplatePlots:
     def __init__(self, folder, label, wp):
         self.folder = folder
@@ -119,57 +153,54 @@ class TemplatePlots:
         path.parent.mkdir(parents=True, exist_ok=True)
         paths = [path.with_suffix("." + fmt) for fmt in ("png", "pdf")]
         for target in paths:
-            fig.savefig(target, dpi=105)
+            fig.savefig(target, dpi=125 if len(fig.axes) == 2 else 105)
         self.record([str(p.relative_to(self.folder)) for p in paths], field, region, selection, modes, scale)
 
     def title(self, fig, title):
         fig.suptitle(f"CMS Work in progress · 2024 (13.6 TeV) · {self.label}\n{title}", fontsize=14)
 
-    def controls(self, hists, field, region, selection, stem, detail="", views=tuple(VIEW_TITLES)):
+    def controls(self, hists, field, region, selection, stem, title=None, views=tuple(VIEW_TITLES),
+                 scales=None, marks=None, xlim=None):
         stacks = stack_views(hists)
-        if DATA not in hists or not stacks["process"]:
+        if DATA not in hists or not stacks["flavor5"]:
             self.record(("", ""), field, region, selection, views, status="missing data or MC histogram")
             return
         h = hists[DATA]
         axis = h.axes[0]
-        counts, data_var = as_arrays(h)
-        edges = np.asarray(axis.edges)
-        if not (data_var.any() or any(np.any(var) for _, _, (_, var) in stacks["process"])):
+        data = as_arrays(h)
+        if not (data[1].any() or any(np.any(var) for _, _, (_, var) in stacks["flavor5"])):
             self.record(("", ""), field, region, selection, views, status="zero entries in visible bins")
             return
-        fig, panels = plt.subplots(2, len(views), figsize=(4.85 * len(views), 5.4), sharex=True, sharey="row",
-                                   squeeze=False, gridspec_kw={"height_ratios": [3.2, 1]})
-        fig.subplots_adjust(left=.16 if len(views) == 1 else .075, right=.98, bottom=.16,
-                            top=.85, hspace=.08, wspace=.12)
-        marks = {"Dtqq": (self.wp["dtqq_wp"],), "BBvsCC": (self.wp["bb_vs_cc_wp"],),
-                 "globalParT3_XbbVsQCDTopW": (.369, .9, .99)}
-        for j, view in enumerate(views):
-            ax, ratio = panels[:, j]
-            total = draw_flavor_stack(ax, ratio, edges, stacks[view], (counts, data_var), markersize=3)
-            ax.set_title(VIEW_TITLES[view], fontsize=12)
+        if marks is None:
+            marks = {"Dtqq": (self.wp["dtqq_wp"],), "BBvsCC": (self.wp["bb_vs_cc_wp"],),
+                     "globalParT3_XbbVsQCDTopW": (.369, .9, .99)}.get(field, ())
+        if scales is None:
+            scales = ("linear", "log") if field in SCORES or field == SV else ("linear",)
+        expected = np.sum([pair for _, _, pair in stacks["flavor5"]], axis=0, dtype=float)
+        for view in views:
+            components = stacks[view]
+            # A change in grouping must preserve both the yield and its statistical variance.
+            np.testing.assert_allclose(np.sum([pair for _, _, pair in components], axis=0, dtype=float),
+                                       expected, rtol=1e-8, atol=1e-8, err_msg=str(stem))
+            fig, ax, ratio = single_panel(self.label, title or make_title(region, selection), view)
+            total = draw_flavor_stack(ax, ratio, axis.edges, components, data, markersize=3)
+            ax.set_ylabel("Probes / bin")
             ax.legend(ncol=2, fontsize=8, loc="upper right", frameon=False)
-            ratio.axhline(1, color=".55", lw=.8)
-            ratio.set(xlabel=axis.label, xlim=(edges[0], edges[-1]),
-                      ylim=RATIO_RANGE, yticks=(RATIO_RANGE[0], 1, RATIO_RANGE[1]))
-            low, high = RATIO_RANGE
-            for edge, outside, marker in ((low, counts < low * total, "v"), (high, counts > high * total, "^")):
-                mask = (total > 0) & outside
-                if mask.any():
-                    ratio.plot(axis.centers[mask], np.full(mask.sum(), edge), marker,
-                               color="black", ms=4, clip_on=False)
-            for x in marks.get(field, ()):
+            ax.set_ylim(top=ax.get_ylim()[1] * 1.18)
+            ratio.set(xlabel=axis.label, xlim=xlim or (axis.edges[0], axis.edges[-1]))
+            ratio_limits(ratio, axis.centers, data[0], total)
+            for x in marks:
                 ax.axvline(x, lw=.9, ls=":", color="#754693")
                 ratio.axvline(x, lw=.9, ls=":", color="#754693")
-            if j == 0:
-                ax.set_ylabel("Probes / bin")
-                ratio.set_ylabel("Data / MC")
-        self.title(fig, make_title(region, selection, detail))
-        self.save(fig, stem, field, region, selection, views)
-        positive = np.r_[counts[counts > 0], total[total > 0]]
-        if (field in SCORES or field == SV) and positive.size:
-            panels[0, 0].set(yscale="log", ylim=(positive.min() / 2, positive.max() * 8))
-            self.save(fig, stem.with_name(stem.name + "_log"), field, region, selection, views, "log")
-        plt.close(fig)
+            dest = Path(VIEW_DIRS[view]) / stem
+            if "linear" in scales:
+                self.save(fig, dest, field, region, selection, (view,))
+            positive = np.r_[data[0][data[0] > 0], total[total > 0]]
+            if "log" in scales and positive.size:
+                ax.set(yscale="log", ylim=(positive.min() / 2, positive.max() * 8))
+                log_stem = dest.with_name(dest.name + "_log") if "linear" in scales else dest
+                self.save(fig, log_stem, field, region, selection, (view,), "log")
+            plt.close(fig)
 
     def heatmap(self, hists, field, region, selection, stem, *, ratio_range=RATIO_RANGE):
         if DATA not in hists or len(hists) < 2:
@@ -352,17 +383,22 @@ def summarize(variables, folder):
     (folder / "template_statistics.md").write_text("\n".join(report) + "\n")
 
 
-def run(path, folder, label, shapes=None):
+def plot_style():
+    plt.style.use(hep.style.CMS)
+    plt.rcParams.update({"font.size": 11, "axes.labelsize": 12, "axes.titlesize": 12,
+                         "xtick.labelsize": 10, "ytick.labelsize": 10})
+
+
+def run(path, folder, label, shapes=None, *, flavors_only=False):
     from ttHcc_calib.configs.reweighting import cfg
 
     output = load(str(path))
     variables = output["variables"]
     folder.mkdir(parents=True, exist_ok=True)
     plotter = TemplatePlots(folder, label, cfg.parameters.ttHcc)
-    plt.style.use(hep.style.CMS)
-    plt.rcParams.update({"font.size": 11, "axes.labelsize": 12, "axes.titlesize": 12,
-                         "xtick.labelsize": 10, "ytick.labelsize": 10})
-    summarize(variables, folder)
+    plot_style()
+    if not flavors_only:
+        summarize(variables, folder)
     histograms = {name.removeprefix(PREFIX): source for name, source in variables.items() if name.startswith(PREFIX)}
     template = histograms[TEMPLATE]
     example = next(h for datasets in template.values() for h in datasets.values())
@@ -382,26 +418,20 @@ def run(path, folder, label, shapes=None):
         inventory.append(dict(variable=field, official_second_pass=field in upstream,
                               present=h is not None, axes=" × ".join(axes),
                               status="available" if h is not None else "no booked histogram in the supplied coffea"))
-    write_csv(folder / "observables.csv", inventory)
+    if not flavors_only:
+        write_csv(folder / "observables.csv", inventory)
     map_sources = {field.removeprefix(TEMPLATE + "_"): source for field, source in histograms.items()
                    if field.startswith(TEMPLATE + "_qcd_")}
 
-    if shapes:
+    if shapes and not flavors_only:
         shape_output = load(str(shapes))
-        nominal_metadata = output["datasets_metadata"]["by_dataset"]
-        nominal_events = {ds: count for ds, count in output["cutflow"]["initial"].items()
-                          if nominal_metadata[ds]["isMC"] in (True, "True")}
-        shape_events = shape_output["cutflow"]["initial"]
-        if nominal_events != shape_events:
-            raise ValueError("The JES/JER templates must cover the same nominal MC datasets and event counts")
-        shape_variables = shape_output["variables"]
-        shape_source = shape_variables[PREFIX + TEMPLATE]
-        check_shape_histograms(shape_source)
+        shape_source = shape_templates(output, shape_output)
         shape_variations = SHAPE_LABELS
         shape_statistics = folder / "shape_statistics"
         shape_statistics.mkdir(exist_ok=True)
-        summarize(shape_variables, shape_statistics)
+        summarize(shape_output["variables"], shape_statistics)
 
+    views = FLAVOR_VIEWS if flavors_only else tuple(VIEW_TITLES)
     syst_rows = []
     for region, sel in product(REGIONS, SELECTIONS):
         category = region if sel == "all_tau" else region + "_tau030"
@@ -409,15 +439,16 @@ def run(path, folder, label, shapes=None):
         for field, source in histograms.items():
             if field in (TEMPLATE, "probe_count", "probe_stats", *CLOSURE) or field.startswith(TEMPLATE + "_"):
                 continue
-            plotter.controls(grouped(source, category), field, region, sel, stem / field)
+            plotter.controls(grouped(source, category), field, region, sel, stem / field, views=views)
         # The nine pT/position slices below share this inclusive set of dataset sums.
         sv_hists = grouped(template, category)
-        plotter.heatmap({k: h.project(*sv_tau) for k, h in sv_hists.items()}, TEMPLATE, region, sel, stem / TEMPLATE)
+        if not flavors_only:
+            plotter.heatmap({k: h.project(*sv_tau) for k, h in sv_hists.items()}, TEMPLATE, region, sel, stem / TEMPLATE)
         if region not in TAGGED:
             continue
-        if variations or map_sources:
+        if not flavors_only and (variations or map_sources):
             syst_rows.extend(plotter.systematics(template, region, category, sel, variations, sv_axis, map_sources))
-        if shapes:
+        if shapes and not flavors_only:
             syst_rows.extend(plotter.systematics(shape_source, region, category, sel, shape_variations, sv_axis, {}))
         for i, pos in product(range(example.axes["template_pt"].size), ("both", 0, 1)):
             pt_name = formatted_bin(example.axes["template_pt"].edges, i)
@@ -427,10 +458,10 @@ def run(path, folder, label, shapes=None):
             cuts = {"template_pt": i, "pos": sum if pos == "both" else pos}
             sliced = {key: h[cuts].project(sv_axis) for key, h in sv_hists.items()}
             plotter.controls(sliced, SV, region, sel,
-                             stem / "SV_by_pt_and_pos" / f"{pt_name}_{position}", pt_label + " · " + position,
-                             views=("flavor5",))
+                             stem / "SV_by_pt_and_pos" / f"{pt_name}_{position}",
+                             title=make_title(region, sel, pt_label + " · " + position), views=FLAVOR_VIEWS)
         print(f"Plots: {region} {sel}", flush=True)
-    for field in CLOSURE:
+    for field in (() if flavors_only else CLOSURE):
         raw = grouped(histograms[field], "inclusive")
         ref = next(iter(raw.values()))
         names = ("pt", "eta") if field == "pt_eta" else ("pt", "eta", "tau21")
@@ -441,5 +472,5 @@ def run(path, folder, label, shapes=None):
             plotter.heatmap({k: h.project(*keep) for k, h in raw.items()}, field, "inclusive", "all_tau", stem)
     if syst_rows:
         write_csv(folder / "systematic_yields.csv", syst_rows)
-    write_csv(folder / "plots_index.csv", plotter.index)
+    write_csv(folder / ("flavor_index.csv" if flavors_only else "plots_index.csv"), plotter.index)
     print(folder, flush=True)

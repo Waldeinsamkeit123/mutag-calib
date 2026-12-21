@@ -15,7 +15,8 @@ import pyarrow.parquet as pq
 
 from ttHcc_calib.plot import draw_flavor_stack
 
-from ttHcc_calib.qcd_reweighting import FIELDS, load_maps, MAPS, probe_weights
+from ttHcc_calib.qcd_reweighting import FIELDS, load_maps, MAPS, probe_weights, truth_flavors
+from ttHcc_calib.processors.probe_table import FLAVORS, TRUTH
 from ttHcc_calib.configs.reweighting import PT_PLOT_EDGES
 from ttHcc_calib.processors.reweighting import XBB_QCDTOPW_COMPONENTS as PROBS, d0_score, glopart_xbb_vs_qcdtopw as xbb_score
 
@@ -25,8 +26,8 @@ NAMES = (PASS, FAIL, XBB, XBB + "_tau030")
 REFERENCE_WPS = (0.369, 0.90, 0.99)
 
 
-def book(split_axes=None):
-    group = hist.axis.Integer(0, 4, name="group", underflow=False, overflow=False)
+def book(split_axes=None, *, five=False):
+    group = hist.axis.Integer(0, 1+len(FLAVORS) if five else 4, name="group", underflow=False, overflow=False)
     result = {name: hist.Hist(group, hist.axis.Regular(50 if name in (PASS, FAIL) else 100,
                                                        0., 1., name="score"), storage=hist.storage.Weight())
               for name in NAMES}
@@ -36,14 +37,14 @@ def book(split_axes=None):
     return result
 
 
-def fill(path, sample, norm, wp, maps, accumulators, split_fields=()):
+def fill(path, sample, norm, wp, maps, accumulators, split_fields=(), *, five=False):
     is_data = sample == "DATA_BTagMu"
     columns = ["Dtqq", "BBvsCC", "tau21", "weight_before_sumgen", *("globalParT3_" + c for c in PROBS)]
     columns.extend(field for field in split_fields if field != "D0")
     if "D0" in split_fields:
         columns.append("globalParT3_Xcc")
     if not is_data:
-        columns.append("hadronFlavour")
+        columns.extend(TRUTH if five else ("hadronFlavour",))
     if maps:
         columns.extend(("pos", "pt", "eta"))
     columns = list(dict.fromkeys(columns))
@@ -67,7 +68,9 @@ def fill(path, sample, norm, wp, maps, accumulators, split_fields=()):
                           ("invalid_xbb_score", ~has_xbb), ("tau_invalid_xbb_score", tau & ~has_xbb)):
             counts[key] += int(mask.sum())
         group = np.zeros(len(batch), dtype=int)
-        if not is_data:
+        if five and not is_data:
+            group = 1 + truth_flavors(col)
+        elif not is_data:
             # The upstream three-way stack combines b+bb and c+cc.
             had = col["hadronFlavour"]
             group = np.select((had < 4, had == 5, had == 4), (1, 2, 3), default=-1)
@@ -98,9 +101,45 @@ def fill(path, sample, norm, wp, maps, accumulators, split_fields=()):
     return counts
 
 
-def draw(name, h, scheme, wp, path):
-    data, light, bottom, charm = (h[i, :] for i in range(4))
-    edges, d = data.axes[0].edges, data.values()
+def five_flavor_histograms(manifest_path, folder, cache):
+    """Recover the five MC components missing from the legacy three-group tagger cache."""
+    manifest = json.loads(manifest_path.read_text())
+    base = Path(manifest["output"])
+    wp = json.loads((folder/"tagger_diagnostics/counts.json").read_text())
+    original = load(str(folder/"tagger_diagnostics/histograms.coffea"))
+    output = load(str(base/"output_all.coffea"))
+    maps = load_maps(folder)
+    axes = {field: original["3D"][f"{field}_Dtqq_pass_tau030"].axes[1] for field in FIELDS if field != "BBvsCC"}
+    qcd = {key: book(axes, five=True) for key in ("Before", *maps)}
+    fixed = {"Before": book(axes, five=True)}
+    for job, info in manifest["jobs"].items():
+        ds = info["dataset"]
+        sample = output["datasets_metadata"]["by_dataset"][ds]["sample"]
+        if sample == "DATA_BTagMu":
+            continue
+        is_qcd = sample == "QCD_MuEnriched"
+        fill(base/"probes"/(job+".parquet"), sample, output["sum_genweights"][ds], wp,
+             maps if is_qcd else {}, qcd if is_qcd else fixed, axes, five=True)
+        if int(job[1:]) % 25 == 0:
+            print(job, ds, flush=True)
+    table = {}
+    for scheme, hists in qcd.items():
+        table[scheme] = {}
+        for name, q in hists.items():
+            h = q + fixed["Before"][name]
+            old = original[scheme][name]
+            h.view(flow=True)[0] = old.view(flow=True)[0]
+            for i, names in enumerate((("l",), ("b", "bb"), ("c", "cc")), 1):
+                merged = sum(h[1+FLAVORS.index(f), :] for f in names)
+                for getter in ("values", "variances"):
+                    np.testing.assert_allclose(getattr(merged, getter)(flow=True), getattr(old[i, :], getter)(flow=True),
+                                               rtol=1e-7, atol=1e-8, err_msg=f"{scheme} {name} {names} {getter}")
+            table[scheme][name] = h
+    save({"flavors": FLAVORS, "wp": wp, "tables": table}, str(cache))
+    print("Verified flavor sums and variances against the original tagger histograms", flush=True)
+
+
+def description(name, axis, wp):
     field, _, region = name.partition("_Dtqq_")
     bb_wp = wp["bb_vs_cc_wp"]
     dt_wp = wp["dtqq_wp"]
@@ -108,10 +147,21 @@ def draw(name, h, scheme, wp, path):
     if region:
         condition = r"\geq" if region == "pass_tau030" else "<"
         title = tau_label + rf", $D_{{tqq}}{condition} {dt_wp}$"
-        xlabel = "BBvsCC" if field == "BBvsCC" else data.axes[0].label
+        xlabel = "BBvsCC" if field == "BBvsCC" else axis.label
     else:
         title = "Inclusive μ-tag probes" if name == XBB else tau_label + ", inclusive in tagger"
         xlabel = r"GloParT3 $X_{bb}$ vs QCD + top + $X_{qq}+X_{cs}$"
+    marks = [(bb_wp, f"cc | bb  {bb_wp:.2f}")] if name == PASS else []
+    if not region:
+        marks = list(zip(REFERENCE_WPS, ("L 0.369", "M 0.90", "T 0.99")))
+    xmax = wp["tau21_wp"] if field == "tau21" else axis.edges[-1]
+    return title, xlabel, marks, xmax
+
+
+def draw(name, h, scheme, wp, path):
+    data, light, bottom, charm = (h[i, :] for i in range(4))
+    edges, d = data.axes[0].edges, data.values()
+    title, xlabel, marks, xmax = description(name, data.axes[0], wp)
     fig, (ax, ratio) = plt.subplots(2, 1, figsize=(8.3, 7), sharex=True, layout="constrained",
                                     gridspec_kw={"height_ratios": [3.3, 1]})
     components = [
@@ -121,9 +171,6 @@ def draw(name, h, scheme, wp, path):
     ]
     m = draw_flavor_stack(ax, ratio, edges, components, (d, data.variances()), data_label="BTagMu data", markersize=3)
     ratio.axhline(1, color="0.35", lw=.8)
-    marks = [(bb_wp, f"cc | bb  {bb_wp:.2f}")] if name == PASS else []
-    if not region:
-        marks = list(zip(REFERENCE_WPS, ("L 0.369", "M 0.90", "T 0.99")))
     for x, label in marks:
         for panel in (ax, ratio):
             panel.axvline(x, color="#7e55a0", lw=1.2, ls="--")
@@ -140,7 +187,6 @@ def draw(name, h, scheme, wp, path):
               loc="upper center", ncol=3, fontsize=9, frameon=False)
     ax.text(0, 1.065, "CMS Work in progress", transform=ax.transAxes, weight="bold")
     ax.text(1, 1.065, "2024 · 13.6 TeV · " + scheme, transform=ax.transAxes, ha="right")
-    xmax = wp["tau21_wp"] if field == "tau21" else edges[-1]
     ratio.set(xlim=(edges[0], xmax), xlabel=xlabel, ylabel="Data / MC")
     fig.savefig(path, dpi=160)
     plt.close(fig)

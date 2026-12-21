@@ -124,8 +124,8 @@ def derive(firstpass, shifted_path, dest):
 
 def weighted_qcd(h, corr, variation):
     """Evaluate one factor per map cell, clamping flow bins as in the second pass."""
-    pos, pt, eta, tau = h.axes
-    grid = np.meshgrid(np.arange(pos.size), pt.centers, eta.centers, tau.centers, indexing="ij")
+    pos, *axes = h.axes
+    grid = np.meshgrid(np.arange(pos.size), *(a.centers for a in axes), indexing="ij")
     factors = corr.evaluate("inclusive", variation, "nominal", *(x.ravel() for x in grid))
     padding = [(int(a.traits.underflow), int(a.traits.overflow)) for a in h.axes]
     factors = np.pad(factors.reshape(h.shape), padding, mode="edge")

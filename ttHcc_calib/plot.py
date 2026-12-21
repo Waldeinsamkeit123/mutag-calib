@@ -14,6 +14,7 @@ from mutag_calib.utils.signal_proxy import classify_samples
 from ttHcc_calib.configs.reweighting import cfg
 from ttHcc_calib.processors.probe_table import FLAVORS
 
+FLAVOR_STAGES = ("templates", "first_pass", "map_shapes", "validation", "tagger")
 FIVE_FLAVOR_COLORS = {"l": "#bd1f01", "c": "#E69F00", "cc": "#F0D451", "b": "#0072B2", "bb": "#56B4E9"}
 PROCESSES = {"QCD_MuEnriched": "QCD (muon-enriched)", "VJets": "V+jets", "SingleTop": "Single top",
              "TTto4Q": r"$t\bar{t}$ (hadronic)", "TTbar": r"$t\bar{t}$ (leptonic decays)"}
@@ -107,7 +108,14 @@ def main(argv=None):
     templates.add_argument("input", type=Path)
     templates.add_argument("--output", type=Path)
     templates.add_argument("--label", default="Templates")
+    templates.add_argument("--flavors-only", action="store_true", help="Only export separate three- and five-flavor control plots")
     templates.add_argument("--shapes", type=Path, help="Optional merged MC-only JES/JER templates")
+    flavors = commands.add_parser("flavors", help="Standalone 3/5-flavor PNG and PDF for saved Dtqq 2024 plots")
+    flavors.add_argument("base", type=Path, help="Dtqq_2024 campaign root")
+    flavors.add_argument("--output", type=Path, help="Defaults to BASE/flavor_plots")
+    flavors.add_argument("--only", choices=FLAVOR_STAGES, nargs="+", default=FLAVOR_STAGES)
+    official = commands.add_parser("official3", help="Draw the official-style three-region fit")
+    official.add_argument("input", type=Path)
     args = parser.parse_args(argv)
     if args.plot == "stacks":
         output = load(str(args.input))
@@ -124,12 +132,19 @@ def main(argv=None):
     elif args.plot == "map-shapes":
         from ttHcc_calib.make_shape_maps import plot
         plot(args.firstpass, args.campaign)
+    elif args.plot == "flavors":
+        from ttHcc_calib.flavor_plots import run
+        run(args.base, args.output or args.base/"flavor_plots", args.only)
+    elif args.plot == "official3":
+        from ttHcc_calib.fit.official_plots import run
+        run(args.input)
     elif args.plot == "validate":
         from ttHcc_calib.validate_reweighting import run
         run(args.manifest, args.map_dir)
     else:
         from ttHcc_calib.template_plots import run
-        run(args.input, args.output or args.input.parent / "plots", args.label, args.shapes)
+        run(args.input, args.output or args.input.parent / "plots", args.label, args.shapes,
+            flavors_only=args.flavors_only)
 
 
 if __name__ == "__main__":

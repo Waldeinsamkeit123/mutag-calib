@@ -1,6 +1,6 @@
 # 第二遍 PocketCoffea 指南 · 2024 D_tqq
 
-[回到第一遍与项目总览](README.md) · [模板设置](configs/templates_2024.json) · [联合拟合设计](joint_fit_design.md)
+[回到第一遍与项目总览](README.md) · [模板设置](configs/templates_2024.json) · [三分区拟合](FITTING.md)
 
 第一遍回答“哪些 AK8 进入校准样本，怎样修正 QCD 运动学”。第二遍回答“修正后，数据与各类 MC 在 Rcc、Rbb、RF 的 SV 质量与 τ₂₁ 分布如何”。只看 nominal 图时，合并第二遍 nominal 即可。研究 JES/JER 对分区和模板的影响时，再完成右边这条 MC 补充链。
 
@@ -65,7 +65,7 @@ BTagMu + MC NanoAOD                         同一批 MC NanoAOD
 
 ## 实际目录和执行顺序
 
-以下命令在同一个 lxplus 终端按需执行。控制脚本在 AFS。EOS 中每个批次的实际位置看 `manifest.json` 的 `output`。第一遍 JES/JER 已合并并移至 pocketcoffea，第二遍 nominal 已合并。第二遍 JES/JER 已提交过，先查当前状态，再按缺失清单重提。
+以下命令在同一个 lxplus 终端按需执行。控制脚本在 AFS。EOS 中每个批次的实际位置看 `manifest.json` 的 `output`。第一遍 JES/JER 已合并并移至 pocketcoffea，第二遍 nominal 已合并。第二遍 JES/JER 的 282 个分片也已合并。
 
 ```bash
 REPO=/eos/user/h/hanw/Fatjet_Calib/mutag-calib
@@ -155,26 +155,9 @@ bash "$CTL/$SHIFT/dry-run.sh"
 
 ### 第二遍 JES/JER 的重提和合并
 
-12 月 13 日的初次提交 `21277165` 中，80 个分片通过核验，202 个在读取 MC 文件时失败。代理于当天 22:00:40 CET 到期，201 个失败作业在此后退出。`j0275` 在此前读第二个文件时三条路径均超时。第一遍记录覆盖这 202 个文件，重试时保留所有输入。`$CTL/$SHIFT/initial-21277165.csv` 记录本次退出状态、失败文件和读取错误。
+2026-12-21 核对 `Dtqq_2024_template_shapes_20261211_v1` 时，初次提交 `21277165` 成功 80 个，后两批 `21282239` 和 `21318413` 分别补齐 42 和 160 个。282 个 MC 分片已合并。`$SOUT/output_all.coffea` 与正式 nominal 的 43 个 MC datasets 和初始事件数均一致，已用于 [official3 拟合](FITTING.md)。
 
-下面的清单仅用于这次恢复。若已提交过这份清单，或待补分片已变化，请按[补跑步骤](#需要补跑某些分片时)重新查状态。用当前 lxplus 终端申请长效 CMS 代理，检查实际签发的代理和 VOMS 属性证书各自还剩多少小时。按当时进度粗估最慢分片约 73 小时，建议两者都留出排队和传输余量。Condor 的 `nextweek` 只设置运行时限。
-
-```bash
-RETRY=retry-20261214T085740963681Z.txt
-export X509_USER_PROXY=/afs/cern.ch/user/h/hanw/.vomsproxy/x509up_u153560
-voms-proxy-init -voms cms -valid 168:00 -out "$X509_USER_PROXY" &&
-voms-proxy-info -timeleft | awk '{printf "Proxy %.1f h\n", $1/3600}' &&
-voms-proxy-info -actimeleft | awk '{printf "VOMS %.1f h\n", $1/3600}' &&
-bash "$CTL/$SHIFT/dry-run.sh" "$RETRY"
-```
-
-确认有效期足够且 dry-run 显示 202 个作业后，手动重提一次。
-
-```bash
-bash "$CTL/$SHIFT/submit.sh" "$RETRY" && bash "$CTL/$SHIFT/status.sh"
-```
-
-等 282 个分片全部完成离队、且第二遍 nominal 已合并后，合并 MC 变化并与已有 nominal 联合画图。这里传入的第二份文件必须包含第二遍的 SV 模板。程序核对同一批 MC 的事件数和四个变化标签。
+按[实际目录和执行顺序](#实际目录和执行顺序)设置变量。仅在尚未合并时执行下列合并命令。已有合并文件时可直接使用末尾的绘图命令。这里传入的第二份文件必须包含第二遍的 SV 模板。程序核对同一批 MC 的事件数和四个变化标签。
 
 ```bash
 cd "$REPO"
@@ -211,18 +194,22 @@ bash "$CTL/$BATCH/submit.sh" "$RETRY" && bash "$CTL/$BATCH/status.sh"
 
 ## 合并后先看什么
 
-以下相对路径均从 `--output` 指定的目录开始。[template_plots.py](template_plots.py) 使用 [统一绘图入口](plot.py)，同一张分区控制图并排显示按过程、五种 truth 和官方三种 truth 的堆叠。主图与 Data/MC 的误差带使用保存的统计方差。
+以下相对路径均从 `--output` 指定的目录开始。[template_plots.py](template_plots.py) 使用 [统一绘图入口](plot.py)，每个一维分区控制变量分别输出到 `by_process/`、`by_five_flavor/` 和 `by_flavor/`，每个文件只有一种堆叠。SV 的 pT 和位置切片提供两种 flavor 视图。主图与 Data/MC 的误差带使用保存的统计方差。
+
+仅需两种 flavor 的一维图时，在 `plot templates` 后加 `--flavors-only`，索引为 `flavor_index.csv`。已有生产的拼图和统计表保留在原位置。跨阶段单图和查找方式见 [README](README.md#单独查看五类和三组堆叠)。
 
 第二遍的 `inclusive`、`Rcc`、`Rbb`、`RF` 在 `all_tau` 和 `tau030` 下统一显示 Data/MC 的 0.5–1.5 范围。一维图固定标出 0.5、1 和 1.5，向下和向上的黑色三角分别标记中心值低于 0.5 和高于 1.5 的 bin。MC 总和非正的 bin 不画比值点。二维图同样使用 0.5–1.5，白色对应 1。范围只影响显示，保留原始权重、统计误差和模板。系统学图的 Variation / nominal 使用独立的纵轴。
 
 | 建议顺序 | 文件或目录 | 检查内容 |
 |---|---|---|
 | 1 | `template_statistics.md`、`sv_status.csv` | 先核对 data 和 total MC 的原始计数、Σw、Σw² 和 no-SV 比例。四类区域之和应与 inclusive 对应 |
-| 2 | `inclusive/all_tau/ptrel_leadmuon.png`、`inclusive/all_tau/mreg_X2p.png` | 当前名义 QCD map 下的 μ 和回归质量分布。与第一遍比较时确认 map 版本相同 |
-| 3 | `Rcc/tau030/`、`Rbb/tau030/`、`RF/tau030/` | 看 `BBvsCC`、`Dtqq` 和 `logsumcorrSVmass_tau21`。再比较 `all_tau` 及 `SV_by_pt_and_pos/` 下的 pT 和位置切片 |
+| 2 | `by_five_flavor/inclusive/all_tau/ptrel_leadmuon.png`、同目录的 `mreg_X2p.png` | 当前名义 QCD map 下的 μ 和回归质量分布。与第一遍比较时确认 map 版本相同 |
+| 3 | `by_flavor/` 或 `by_five_flavor/` 下的 `Rcc/tau030/`、`Rbb/tau030/`、`RF/tau030/` | 看 `BBvsCC` 和 `Dtqq`。二维 `logsumcorrSVmass_tau21` 仍从输出根目录按区域和 τ₂₁ 查找。再比较 `all_tau` 及 `SV_by_pt_and_pos/` 下的 pT 和位置切片 |
 | 4 | `region_efficiencies.csv`、`probe_moments.csv` | 检查 cc pass/fail、低有效统计量和负权重。选择一个 dataset 或 `all`，一个位置或 `both`，一个 pT 子区或 `integrated`，避免重复积分 |
 | 5 | `inclusive/all_tau/map_closure/`、`systematic_yields.csv` | 对照 map 变量的二维投影。系统学产额对应 SV 可见区间，图中分开显示绝对产额和单位面积形状 |
 | 6 | `plots_index.csv`、`observables.csv` | 图索引给出 PNG、PDF 和空切片原因，变量清单给出实际轴。带 `--shapes` 时另有 `shape_statistics/`，只含补充 MC |
+
+**在哪里看 JES/JER**　普通 Data/MC 图仍以正式 nominal 为中心，MC stat. 只表示 √Σw²。用 `--shapes` 新增的图在 `plots_with_shapes/{Rcc,Rbb,RF}/{tau030,all_tau}/systematics/` 下，文件名为 `AK8PFPuppi_JES_Total.png` 和 `AK8PFPuppi_JER.png`，另有 PDF。每张图合并 pT 和位置，显示可见 ln(mSV / GeV)。黑线是补充批自身的 nominal，蓝线 Up，红线 Down。左列为绝对产额，右列分别归一到单位面积，下图为变化与中心值之比。按拟合分箱的对照见 [FITTING.md](FITTING.md)。
 
 **容易混淆的比较**　第一遍 `qcd_reweighting_v1/stacks/pt_eta_tau21/` 对应原始 standard 3D，第二遍中心值用 `validation/negative_weights/` 下的相邻合并版。两者在被合并的格中允许有差异。检查是否复现同一批 probes，优先比较 `selection_cutflow`、事件与 jet 键和 `weight_before_sumgen`，再单独核对 `map_factor`。
 
